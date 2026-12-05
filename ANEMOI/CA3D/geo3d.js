@@ -964,7 +964,7 @@ precision highp float; precision highp sampler3D;
 uniform sampler3D uVolA; uniform sampler3D uVolB; uniform float uMix; uniform sampler3D uNoise;
 uniform sampler2D uTer; uniform vec3 uBMin; uniform vec3 uBMax;
 uniform vec4 uCell; uniform vec4 uLat; uniform vec2 uLatN; uniform vec3 uVol; uniform float uTop;
-uniform float uExag; uniform float uThr; uniform vec2 uBand; uniform float uSrc; uniform float uDetail;
+uniform float uExag; uniform float uThr; uniform vec2 uBand; uniform float uSrc; uniform float uDetail; uniform float uMean;
 float presAt(float zkm){ return zkm < 11.0 ? 1013.25 * pow(max(1.0 - 0.0225577 * zkm, 0.01), 5.25588) : 226.3 * exp(-(zkm - 11.0) / 6.34); }
 float terrainKm(vec2 xz){
   float fi = xz.x / uCell.x + uCell.z, fj = xz.y / uCell.y + uCell.w;
@@ -980,8 +980,11 @@ float coverage(vec3 p){
   vec3 uvw = vec3((fi / uVol.z + 0.5) / uVol.x, (fj / uVol.z + 0.5) / uVol.y, zkm / uTop);
   float v = mix(texture(uVolA, uvw).r, texture(uVolB, uvw).r, uMix), c;
   if(uSrc > 1.5){ // cloud fraction: broken cloud of that fraction, the gaps from a slow noise in physical km
-    float n = smoothstep(0.22, 0.78, texture(uNoise, vec3(p.x, zkm * 2.5, p.z) / 23.0).r);
-    c = smoothstep(0.02, 0.08, v) * smoothstep(1.0 - v - 0.1, 1.0 - v + 0.1, n);
+    if(uMean > 0.5) c = smoothstep(0.02, 0.08, v) * v; // its average (terrain shadows: the gaps' sub-km noise
+    else {                                               // sampled on the shadow map's km texels made a grid)
+      float n = smoothstep(0.22, 0.78, texture(uNoise, vec3(p.x, zkm * 2.5, p.z) / 23.0).r);
+      c = smoothstep(0.02, 0.08, v) * smoothstep(1.0 - v - 0.1, 1.0 - v + 0.1, n);
+    }
   }
   else if(uSrc > 0.5){ float w = v * v * 0.6; c = smoothstep(0.004, 0.08, w); }
   else { float thr = min(0.99, (0.60 + 0.30 * clamp((presAt(zkm) - 300.0) / 700.0, 0.0, 1.0)) * uThr); c = smoothstep(thr, thr + 0.08, v); }
@@ -1073,7 +1076,7 @@ void main(){
   for(int i = 0; i < 24; i++){
     vec3 p = p0 + sunStep * (float(i) + 0.5) * ds;
     float c = coverage(p);
-    if(c > 0.0) od += detailed(p, c, 0.0) * ds / kmPerUnit;
+    if(c > 0.0) od += (uMean > 0.5 ? c : detailed(p, c, 0.0)) * ds / kmPerUnit;
   }
   outColor = vec4(vec3(exp(-od * uDens * 4.0)), 1.0);
 }`;
@@ -1081,7 +1084,7 @@ const quadVS = `out vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Pos
 
 function cloudUniforms() {
   return {
-    uVolA: { value: null }, uVolB: { value: null }, uMix: { value: 0 }, uNoise: { value: noiseTex }, uTer: { value: null },
+    uVolA: { value: null }, uVolB: { value: null }, uMix: { value: 0 }, uNoise: { value: noiseTex }, uTer: { value: null }, uMean: { value: 0 },
     uBMin: { value: new THREE.Vector3() }, uBMax: { value: new THREE.Vector3() },
     uCell: { value: new THREE.Vector4(G.kx, G.kz, CX, CZ) }, uLat: { value: new THREE.Vector4() }, uLatN: { value: new THREE.Vector2() },
     uVol: { value: new THREE.Vector3(RW, RH, M.rsub || 2) }, uTop: { value: cloudTop() },
@@ -1127,6 +1130,7 @@ function makeClouds() {
   cloudQuad.frustumCulled = false;
   // terrain shadow pass
   const su = cloudUniforms();
+  su.uMean = { value: 1 };  // terrain shadows from the average cover of broken cloud, without the edge noise
   shadowScene = new THREE.Scene();
   shadowScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: quadVS, fragmentShader: shadowFS, uniforms: su })));
   shadowCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
