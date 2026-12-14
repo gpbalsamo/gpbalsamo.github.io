@@ -1761,17 +1761,21 @@ function flyZoom(f, e) {
 }
 const short = (s) => ({ California: "CA", "San Francisco": "SF", "Los Angeles": "LA" })[s] || (/\s/.test(s) ? s.split(/\s+/).map((w) => w[0]).join("").toUpperCase() : s);
 let TOUR = null;
+const TOUR_FOCUS = { "San Francisco": ["AGU26", "Moscone Center"] };  // AGU Fall Meeting 2026 (towns.json AGU26, California)
 function setupTour() {
   if (!$("tourCity")) return; // a page made before the tour buttons
   const all = M.terrain.regions[0];
   // one orbit button per city with buildings (osm3d.py areas; older indexes name a single area)
-  const cities = BLD ? (BLD.areas || [{ name: BLD.area }]).map((a) => TOWNS.find((t) => t[0] === a.name)).filter(Boolean) : [];
+  // TOUR_FOCUS: a city button orbits that place instead of the town centre, when the domain's towns have it
+  const focus = (c) => { const f = c && TOUR_FOCUS[c[0]] && TOWNS.find((t) => t[0] === TOUR_FOCUS[c[0]][0]);
+    return f ? [c[0], f[1], f[2], `${f[0]} · ${TOUR_FOCUS[c[0]][1]}`] : c; };
+  const cities = BLD ? (BLD.areas || [{ name: BLD.area }]).map((a) => focus(TOWNS.find((t) => t[0] === a.name))).filter(Boolean) : [];
   document.querySelectorAll(".tourMore").forEach((e) => e.remove());
   $("tourCity").hidden = $("tourAll").hidden = !cities.length;
   $("time").classList.toggle("tour2", cities.length > 1);
   if (!cities.length) return;
-  TOUR = { name: cities[0][0], lat: cities[0][1], lon: cities[0][2] };
-  const label = (b, c) => { b.textContent = short(c[0]) + " 🔄"; b.title = `Fly into an orbit of ${c[0]}`; b.onclick = () => tourCity({ name: c[0], lat: c[1], lon: c[2] }); };
+  TOUR = { name: cities[0][3] || cities[0][0], lat: cities[0][1], lon: cities[0][2] };
+  const label = (b, c) => { b.textContent = short(c[0]) + " 🔄"; b.title = `Fly into an orbit of ${c[3] || c[0]}`; b.onclick = () => tourCity({ name: c[3] || c[0], lat: c[1], lon: c[2] }); };
   label($("tourCity"), cities[0]);
   let prev = $("tourCity");
   for (const c of cities.slice(1)) {
