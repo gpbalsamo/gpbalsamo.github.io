@@ -1500,7 +1500,7 @@ const startMs = () => (run.t0 - 3600 * (run.off || 0)) * 1000;
 // "Forecast for the next 3 days issued on <start, local time> (<UTC>)", shown while a forecast run loads
 function issued() {
   if (model.kind === "analysis") return "";
-  const h = (run.nt - 1) * run.step + (run.off || 0), t = startMs();
+  const h = Math.round((run.nt - 1) * run.step + (run.off || 0)), t = startMs(); // rounded: 4-min frames end at +23.93 h
   const span = h % 24 ? `${h} hours` : h === 24 ? "day" : `${h / 24} days`;
   return `Forecast for the next ${span} issued on ${FMT.format(new Date(t))} ${zoneName(t)} (${FMTUTC(t)})\n`;
 }
