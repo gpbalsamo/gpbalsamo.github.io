@@ -22,6 +22,7 @@ import * as C from "./core.js";
 const $ = (id) => document.getElementById(id);
 const DATA = "data/", DEMDIR = "../../ANEMOI/CA3D/dem/", BLDDIR = "../../ANEMOI/CA3D/bld/"; // dem/ beside data/ (the live chain mirrors data/ with --delete)
 let M, TOWNS, G, GR, N, CX, CZ, REG, terrainH, landT, COVER = null;
+let RUNLOAD = null;  // the loading run (a promise), awaited by the fly-over
 let model, run, R = null, hour = 0, playing = false, playTimer = null, HMAX = 72;
 const runCache = new Map(), terrCache = new Map();
 const DEC = {};
@@ -1342,16 +1343,15 @@ async function loadPixels(url) {
   return { w: cv.width, h: cv.height, rgba: d };
 }
 
-async function loadRun(md, rn, progress) {
+async function loadRun(md, rn, progress, onReady) {  // onReady(out) each time more frames are complete from the start
   const id = md.id + "/" + rn.key;
   if (runCache.has(id)) return runCache.get(id);
   const p = (async () => {
     const out = { mid: md.id, key: rn.key, nt: rn.nt, S: rn.step, fields: {} };
-    const jobs = [];
-    for (const f of rn.fields || md.fields) { // a run may have fewer fields than its model (older runs)
-      out.fields[f] = new Uint8Array(rn.nt * (isRh(f) ? RW * RH : N));
-      for (let k = 0; k < rn.nt; k++) jobs.push([f, k]);
-    }
+    const jobs = [], FL = rn.fields || md.fields; // a run may have fewer fields than its model (older runs)
+    for (const f of FL) out.fields[f] = new Uint8Array(rn.nt * (isRh(f) ? RW * RH : N));
+    for (let k = 0; k < rn.nt; k++) for (const f of FL) jobs.push([f, k]);  // in time order: the page plays while the rest loads
+    const cnt = new Uint8Array(rn.nt); out.ready = 0;
     let done = 0, next = 0;
     const worker = async () => {
       while (next < jobs.length) {
@@ -1360,7 +1360,10 @@ async function loadRun(md, rn, progress) {
         const n = isRh(f) ? RW * RH : N, a = out.fields[f], o = k * n;
         if (im.w * im.h !== n) throw Error(`${f}: ${im.w} x ${im.h} pixels, expected ${n}`);
         for (let q = 0; q < n; q++) a[o + q] = im.rgba[4 * q];
-        done++;
+        done++; cnt[k]++;
+        const r0 = out.ready;
+        while (out.ready < rn.nt && cnt[out.ready] === FL.length) out.ready++;
+        if (onReady && out.ready > r0) onReady(out);
         if (progress) progress(done, jobs.length);
       }
     };
@@ -1480,19 +1483,24 @@ async function selectRun() {
   const head = issued();
   status(head + "Loading…");
   try {
-    const r = await loadRun(model, run, (d, n) => status(`${head}Loading ${Math.round(100 * d / n)} %`));
-    if (r.mid !== model.id || r.key !== run.key) return;
-    R = r;
-    dropVolumes();
-    HMAX = (R.nt - 1) * R.S;
-    $("hour").max = HMAX;
-    $("hour").step = "any";
-    $("t0").textContent = model.kind === "analysis" ? DFMT.format(new Date(run.t0 * 1000)) : `+${run.off || 0} h`;
-    $("t1").textContent = model.kind === "analysis" ? DFMT.format(new Date((run.t0 + HMAX * 3600) * 1000)) : `+${HMAX + (run.off || 0)} h`;
-    $("interp").textContent = `frames every ${Math.round(R.S * 60)} min, interpolated in time`;
-    hour = Math.min(hour, HMAX);
+    let first = true;
+    const show = (r) => {  // called as frames arrive (from the start) and once all are in
+      if (r.mid !== model.id || r.key !== run.key) return;
+      R = r;
+      if (first) { dropVolumes(); first = false; }
+      HMAX = Math.max(0, ((r.ready ?? r.nt) - 1) * r.S);
+      $("hour").max = HMAX;
+      $("hour").step = "any";
+      $("t0").textContent = model.kind === "analysis" ? DFMT.format(new Date(run.t0 * 1000)) : leadText(run.off || 0).replace(" 00 min", "");
+      $("t1").textContent = model.kind === "analysis" ? DFMT.format(new Date((run.t0 + HMAX * 3600) * 1000)) : leadText(HMAX + (run.off || 0)).replace(" 00 min", "");
+      $("interp").textContent = `frames every ${Math.round(r.S * 60)} min, interpolated in time`;
+      hour = Math.min(hour, HMAX);
+      showHour();
+    };
+    RUNLOAD = loadRun(model, run, (d, n) => status(d < n ? `${head}Loading ${Math.round(100 * d / n)} % (playable while it loads)` : ""), show);
+    const r = await RUNLOAD;
     status("");
-    showHour();
+    show(r);
   } catch (e) { status("Could not load the data: " + e.message); }
 }
 
@@ -1555,7 +1563,7 @@ function updateInfo() {
 function showTextForecast() {}
 function drawMeteogram() { // CO2, XCO2 and wind at the selected cell, at every frame
   if (!selected || !R) return;
-  const { c, lat, lon } = selected, nt = R.nt, S = R.S, t0 = run.t0 * 1000;
+  const { c, lat, lon } = selected, nt = R.ready ?? R.nt, S = R.S, t0 = run.t0 * 1000;  // the frames loaded so far
   const val = (f, k) => (COVER && !COVER[c] ? NaN : DEC[f][R.fields[f][k * N + c]]);
   const s = { co2: [], xc: [], kmh: [] };
   for (let k = 0; k < nt; k++) { s.co2.push(val("co2", k)); s.xc.push(val("xc", k)); s.kmh.push(C.windOf(val("u", k), val("v", k))[0]); }
@@ -1648,7 +1656,7 @@ function clockParts(t) {
 }
 function setClock(t, lead) {
   const c = clockParts(t);
-  $("cDate").textContent = c.date; $("cMain").textContent = c.main; $("cZone").textContent = `${c.zone} · +${lead} h`;
+  $("cDate").textContent = c.date; $("cMain").textContent = c.main; $("cZone").textContent = `${c.zone} · ${leadText(lead)}`;
   $("clock").hidden = false; placeClock();
 }
 function placeClock() {  // left of the control panel when it is at the top right; below the intro when they would overlap
@@ -1755,6 +1763,8 @@ async function flyover() {
   if (FLY) { FLY.stop = true; return; }
   FLY = { stop: false };
   $("flyover").textContent = "■ Stop";
+  if (RUNLOAD) { status("Loading the forecast for the fly-over…"); try { await RUNLOAD; } catch (e) { /* reported by selectRun */ } status(""); }
+  if (FLY.stop) { FLY = null; $("flyover").textContent = "Fly-over 🎬"; return; }
   const H = Number($("flyH").value), Dk = Number($("flyD").value), T = Number($("flyT").value);
   togglePlay(false); setHour(0);
   await tourAll(); await waitFly();
@@ -2032,7 +2042,7 @@ function composeFrame() {
   g.font = `bold ${Math.round(32 * u)}px ui-monospace,Menlo,Consolas,monospace`; g.fillText(c.main, W - pad, pad + 27 * u);
   const tw = g.measureText(c.main).width;
   g.fillStyle = "#cfdee4"; g.font = `bold ${Math.round(19 * u)}px ui-monospace,Menlo,Consolas,monospace`; g.fillText(c.date, W - pad - tw - 10 * u, pad + 27 * u);
-  g.fillStyle = "#a5c3d1"; g.font = `600 ${Math.round(15 * u)}px system-ui,sans-serif`; g.fillText(`${c.zone} · +${hour + (run.off || 0)} h`, W - pad, pad + 48 * u);
+  g.fillStyle = "#a5c3d1"; g.font = `600 ${Math.round(15 * u)}px system-ui,sans-serif`; g.fillText(`${c.zone} · ${leadText(hour + (run.off || 0))}`, W - pad, pad + 48 * u);
   g.shadowBlur = 0;
   const grad = g.createLinearGradient(0, H - 60 * u, 0, H); grad.addColorStop(0, "rgba(3,15,25,0)"); grad.addColorStop(1, "rgba(3,15,25,.8)");
   g.fillStyle = grad; g.fillRect(0, H - 60 * u, W, 60 * u);
