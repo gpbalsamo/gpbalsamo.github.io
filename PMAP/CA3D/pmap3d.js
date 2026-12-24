@@ -18,7 +18,7 @@ const PHONE = matchMedia("(max-width: 700px)").matches || (matchMedia("(pointer:
 let MODE = 0, RLEV = [], RW = 0, RH = 0; // landscape colour mode; humidity levels (hPa, ascending height), their grid
 const OPAC = { 0: 0.85, 1: 0.85, 2: 0.7 };
 // CO2 anomaly ranges of the colour scale (ppmv, +- the value at the ends); MEAN: domain means of the displayed time
-const AN = { co2: 20, xc: 2 }, MEAN = { co2: NaN, xc: NaN };
+const AN = { co2: 20, xc: 1 }, MEAN = { co2: NaN, xc: NaN };
 let co2F = null, xcF = null;
 const isRh = (f) => /^[rhwc]\d+$/.test(f); // humidity, height, condensate or cloud fraction of a pressure level, on every RSUB-th cell
 
@@ -1748,12 +1748,14 @@ async function hold(sec) { const t = performance.now() + sec * 1000; while (FLY 
 const FLY_CITIES = [["San Francisco Bay", 37.70, -122.25], ["Los Angeles basin", 34.03, -118.25]];
 async function flyover() {
   if (FLY) { FLY.stop = true; return; }
-  FLY = { stop: false };
+  FLY = { stop: false, speed: $("speed").value };
   $("flyover").textContent = "■ Stop";
   if (RUNLOAD) { status("Loading the forecast for the fly-over…"); try { await RUNLOAD; } catch (e) { /* reported by selectRun */ } status(""); }
   if (FLY.stop) { FLY = null; $("flyover").textContent = "Fly-over 🎬"; return; }
   const H = Number($("flyH").value), Dk = Number($("flyD").value), T = Number($("flyT").value);
   togglePlay(false); setHour(0);
+  const setSpeed = (v) => { $("speed").value = $("fSpeed").value = v; };
+  setSpeed("1");  // at 1x the 24 h last as long as the flight; it can still be changed on the way
   await tourAll(); await waitFly();
   if ($("flyRec").checked && !rec) startRec();
   togglePlay(true);
@@ -1773,6 +1775,7 @@ async function flyover() {
   await hold(1);
   togglePlay(false);
   if (rec) stopRec();
+  if ($("speed").value === "1") setSpeed(FLY.speed);
   FLY = null;
   $("flyover").textContent = "Fly-over 🎬";
 }

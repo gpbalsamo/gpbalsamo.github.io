@@ -103,7 +103,7 @@ body.sheet #ctrl{display:block}
     <summary>About, data and limitations</summary>
 <p><b>Model.</b> PMAP, ECMWF's non-hydrostatic limited-area model (Python, GT4Py), over California at 3 km (361 × 361 columns, 61 levels to 25 km), coupled both ways to the IFS column physics of pmap-ifs (convection, turbulence, cloud, ecLand) with ecRad. CO2 is PMAP's tracer: initial and lateral boundary values from the CAMS greenhouse-gas forecast; land exchange from ecLand (Farquhar photosynthesis, respiration) coupled to the lowest-level CO2; fossil emissions from CAMS-GLOB-ANT v5.3 (2023, the month of the forecast) with the IFS diurnal and weekly cycles and release heights. Each forecast runs 24 h from 00 UTC. The weather of the 23 December 2026 forecast (initial and boundary values) comes from the IFS, that of the 17 November 2026 forecast from the GFS.</p>
 <p><b>Colours</b> are anomalies from the domain mean of the displayed time, as in NASA's GEOS CO2 visualisations: near the surface (PMAP's lowest level, 10 m above the ground) or the column mean (XCO2, mass-weighted from the ground to 25 km; satellites see this one). Red: more CO2 than the domain average, blue: less. The colour range is set under Settings.</p>
-<p><b>Time.</b> Frames are the model state every few minutes (each physics call, or every hour for the first runs), interpolated linearly in time, so playback is continuous: at 1× one second is half an hour, one frame of a 30 frames/s video one model minute.</p>
+<p><b>Time.</b> Frames are the model state every few minutes (each physics call, or every hour for the first runs), interpolated linearly in time, so playback is continuous: at 1× one second is half an hour (one frame of a 30 frames/s video is one model minute), at 4×, the default, two hours. The fly-over starts at 1×.</p>
 <p><b>Terrain, buildings and places:</b> IFS TCo7999 orography, the Copernicus GLO-90 close-up terrain, NAIP aerial photos, OpenStreetMap buildings (San Francisco, Los Angeles) and coast. The CO2 fields are taken from PMAP's rotated grid to a 2.5 km Lambert grid (bilinear); the wind trails are PMAP's lowest-level wind.</p>
 <p>Contains modified Copernicus Atmosphere Monitoring Service information and ECMWF data. Copernicus DEM GLO-90 © DLR e.V. and © Airbus; © OpenStreetMap contributors. Rendering with <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT). Research demonstration, not a product.</p>
   </details>
@@ -156,7 +156,7 @@ body.sheet #ctrl{display:block}
     <input type="checkbox" id="splash" checked><label for="splash">Splashes</label></div>
   <div id="dropOpts" hidden><label class="l" for="dropsN">Drops and flakes</label><select id="dropsN"><option value="0.3">Few</option><option value="0.6" selected>Normal</option><option value="1">Many</option></select></div>
   <label class="l" for="anCo2">Colour range, CO2 near the surface</label><select id="anCo2"><option value="5">± 5 ppmv</option><option value="10">± 10 ppmv</option><option value="20" selected>± 20 ppmv</option><option value="40">± 40 ppmv</option></select>
-  <label class="l" for="anXc">Colour range, column CO2</label><select id="anXc"><option value="0.5">± 0.5 ppmv</option><option value="1">± 1 ppmv</option><option value="2" selected>± 2 ppmv</option><option value="4">± 4 ppmv</option></select>
+  <label class="l" for="anXc">Colour range, column CO2</label><select id="anXc"><option value="0.5">± 0.5 ppmv</option><option value="1" selected>± 1 ppmv</option><option value="2">± 2 ppmv</option><option value="4">± 4 ppmv</option></select>
   <label class="l">Fly-over</label>
   <div class="chk"><input type="checkbox" id="flyRec"><label for="flyRec">Record it as a video</label></div>
   <label class="l" for="flyH">Orbit height</label><select id="flyH"><option value="2">2 km</option><option value="4" selected>4 km</option><option value="8">8 km</option></select>
@@ -164,7 +164,7 @@ body.sheet #ctrl{display:block}
   <label class="l" for="flyT">Time over each city</label><select id="flyT"><option value="8">8 s</option><option value="12" selected>12 s</option><option value="20">20 s</option></select>
   <label class="l">Record</label>
   <div class="row"><button id="rec" title="Record the view as a video (with place names and time)">● Record</button><button id="snap" title="Save a picture of the view">Snapshot</button></div>
-  <div class="row" style="margin-top:6px"><select id="recMode" title="What to record"><option value="free">Until I stop it</option><option value="loop">The whole forecast (plays from the start, 48 s at 1×)</option></select></div>
+  <div class="row" style="margin-top:6px"><select id="recMode" title="What to record"><option value="free">Until I stop it</option><option value="loop">The whole forecast (plays from the start, 12 s at 4×)</option></select></div>
   <div class="row" style="margin-top:6px"><select id="recQ" title="Video quality"><option value="4000000">Standard (4 Mb/s)</option><option value="10000000" selected>High (10 Mb/s)</option><option value="25000000">Very high (25 Mb/s)</option></select></div>
   <div id="recNote" style="font-size:11px;color:var(--ink3);margin-top:4px">Saved to your downloads. Tip: H hides the panels while you record.</div>
   <label class="l" for="q">Find a place and orbit it</label><input id="q" type="search" placeholder="Town…" autocomplete="off">
@@ -180,7 +180,7 @@ body.sheet #ctrl{display:block}
   <div class="leg" id="legCo2"><b>CO2 near the surface</b> · anomaly, ppmv<div class="bar" id="barCo2"></div>
     <div class="ticks"><span id="c2lo">−20</span><span>0</span><span id="c2hi">+20</span></div></div>
   <div class="leg" id="legXc" hidden><b>Column CO2 (XCO2)</b> · anomaly, ppmv<div class="bar" id="barXc"></div>
-    <div class="ticks"><span id="xclo">−2</span><span>0</span><span id="xchi">+2</span></div></div>
+    <div class="ticks"><span id="xclo">−1</span><span>0</span><span id="xchi">+1</span></div></div>
   <div class="k" id="legMean" style="font-size:11px;color:var(--ink3);margin:2px 0 6px"></div>
   <div class="leg"><b>Wind trails</b> · wind at the lowest model level (10 m), km/h · wider = faster<div class="bands" id="bands"></div>
 </div>
@@ -203,7 +203,7 @@ body.sheet #ctrl{display:block}
 </section>
 
 <div id="time" class="card">
-  <div class="row"><button id="play">▶ Play</button><button id="prev">−1 h</button><button id="next">+1 h</button><button id="peak" class="opt" title="Hour with the most precipitation over land">Peak rain</button><button id="now" class="opt" title="The current hour, when it is inside the forecast">Now</button><button id="tourCity" hidden>City 🔄</button><button id="tourAll" hidden>All 🗺️</button><button id="flyover" title="California, into San Francisco Bay, out, into the Los Angeles basin, out, while the forecast plays">Fly-over 🎬</button><select id="speed" class="opt" title="Playback speed" style="width:auto"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select><button id="hide" title="Hide or show the panels (key H)">Hide controls</button><button id="setBtn" aria-expanded="false">Settings</button>
+  <div class="row"><button id="play">▶ Play</button><button id="prev">−1 h</button><button id="next">+1 h</button><button id="peak" class="opt" title="Hour with the most precipitation over land">Peak rain</button><button id="now" class="opt" title="The current hour, when it is inside the forecast">Now</button><button id="tourCity" hidden>City 🔄</button><button id="tourAll" hidden>All 🗺️</button><button id="flyover" title="California, into San Francisco Bay, out, into the Los Angeles basin, out, while the forecast plays">Fly-over 🎬</button><select id="speed" class="opt" title="Playback speed" style="width:auto"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select><button id="hide" title="Hide or show the panels (key H)">Hide controls</button><button id="setBtn" aria-expanded="false">Settings</button>
     <span id="when"></span><span id="lead"></span></div>
   <input id="hour" type="range" min="0" max="72" value="0" aria-label="Hour">
   <div id="ends"><span id="t0"></span><span id="interp">hourly frames interpolated</span><span id="t1"></span></div>
@@ -211,9 +211,9 @@ body.sheet #ctrl{display:block}
 
 <div id="clock" hidden aria-live="off"><small id="cDate"></small><span id="cMain"></span><div id="cZone"></div></div>
 <div id="ftb" class="card"><button id="fPrev" aria-label="One hour back">−1 h</button><button id="fPlay" aria-label="Play">▶</button><button id="fNext" aria-label="One hour on">+1 h</button>
-  <select id="fSpeed" title="Playback speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+  <select id="fSpeed" title="Playback speed"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select>
   <button id="fNow">Now</button><button id="fRec" title="Record">●</button><button id="fHide">☰ Controls</button></div>
 
-<script type="module" src="pmap3d.js?v=202612241047"></script>
+<script type="module" src="pmap3d.js?v=202612241111"></script>
 </body>
 </html>
