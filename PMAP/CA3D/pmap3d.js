@@ -1429,11 +1429,12 @@ function showHour() {
     sc += co2F[c]; sx += xcF[c]; n++;
   }
   MEAN.co2 = sc / n; MEAN.xc = sx / n;
+  const refX = OCO ? (OCO.ref = OCO.pts.reduce((a, q) => a + xcF[q[2]], 0) / OCO.pts.length) : MEAN.xc;  // OCO-2 view: anomalies from the mean of its cells
   const by = (x) => Math.max(0, Math.min(255, Math.round((x * 0.5 + 0.5) * 255)));
   for (let c = 0; c < N; c++) {
     if (co2F[c] !== co2F[c]) { wxData[4 * c + 3] = 0; wx2Data[4 * c + 1] = 0; continue; }
     wxData[4 * c] = by((co2F[c] - MEAN.co2) / AN.co2);
-    wxData[4 * c + 1] = by((xcF[c] - MEAN.xc) / AN.xc);
+    wxData[4 * c + 1] = by((xcF[c] - refX) / AN.xc);
     wxData[4 * c + 3] = 255;
     wx2Data[4 * c + 1] = Math.min(255, Math.round(Math.hypot(uField[c], vField[c]) / 50 * 255));
   }
@@ -2056,8 +2057,8 @@ async function satView() {
   } catch (e) { toast("CO2M view: " + e.message); } finally { satBusy = false; }
 }
 // ---------- the OCO-2 view: a real pass, its good soundings averaged on PMAP's 3 km columns, as squares over PMAP's column CO2 ----------
-// Both keep the page's colour scale. OCO-2 and PMAP differ by a constant offset, so the measurements are shifted to PMAP's mean over the
-// same cells: the colours compare the pattern. The legend gives the shift.
+// OCO-2 and PMAP differ by a nearly constant offset, and the city is far above the domain mean, so each is coloured by its difference
+// from its own mean over the cells: the colours compare the pattern. The legend gives both means.
 const OCOKM = 2.3;  // side of a square (the cells are 3 km apart: PMAP shows between them)
 const RDBU = [[.02, .19, .38], [.26, .58, .76], [.97, .97, .97], [.84, .38, .30], [.40, .0, .12]];  // rampD of the shader
 function rdbu(a) { const q = Math.max(-1, Math.min(1, a)) * 2 + 2, k = Math.min(3, Math.floor(q)); return RDBU[k].map((v, i) => v + (q - k) * (RDBU[k + 1][i] - v)); }
@@ -2079,12 +2080,12 @@ function ocoMesh() {  // the squares, laid on the terrain at its height scale (a
 }
 function ocoColours() {
   if (!OCO || !OCO.mesh || !xcF) return;
-  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-  OCO.shift = mean(OCO.pts.map(([, , c]) => xcF[c])) - mean(OCO.cells.map((c) => c[2]));
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, obs = mean(OCO.cells.map((c) => c[2]));
+  const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);  // vertex colours are linear, the ramp is sRGB
   const col = OCO.mesh.children[1].geometry.attributes.color;
-  OCO.cells.forEach((c, k) => { const v = rdbu((c[2] + OCO.shift - MEAN.xc) / AN.xc); for (let i = 0; i < 4; i++) col.setXYZ(4 * k + i, ...v); });
+  OCO.cells.forEach((c, k) => { const v = rdbu((c[2] - obs) / AN.xc).map(lin); for (let i = 0; i < 4; i++) col.setXYZ(4 * k + i, ...v); });
   col.needsUpdate = true;
-  $("ocoNote").textContent = `${OCO.cells.length} cells of 3 km, moved by ${OCO.shift >= 0 ? "+" : "−"}${Math.abs(OCO.shift).toFixed(1)} ppmv to PMAP's mean over them, to compare the pattern.`;
+  $("ocoNote").textContent = `Colours: difference from the mean of the ${OCO.cells.length} measured cells (OCO-2 ${obs.toFixed(1)}, PMAP ${mean(OCO.pts.map(([, , c]) => xcF[c])).toFixed(1)} ppmv).`;
 }
 function ocoInfo() {
   if (!OCO || !selected) return "";
