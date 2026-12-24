@@ -18,7 +18,7 @@ const PHONE = matchMedia("(max-width: 700px)").matches || (matchMedia("(pointer:
 let MODE = 1, RLEV = [], RW = 0, RH = 0; // landscape colour mode; humidity levels (hPa, ascending height), their grid
 const OPAC = { 0: 0.85, 1: 0.85, 2: 0.7 };
 // CO2 anomaly ranges of the colour scale (ppmv, +- the value at the ends); MEAN: domain means of the displayed time
-let SAT = null;  // the CO2M overpass view: {h, cld, clear, m: cloud cover 0..255 per cell}, or null
+let SAT = null;  // the CO2M overpass view: {h, cld, clear, m: cloud cover 0..255 per cell, sw: the strip or null}, or null
 const AN = { co2: 20, xc: 1 }, MEAN = { co2: NaN, xc: NaN };
 let co2F = null, xcF = null;
 const isRh = (f) => /^[rhwc]\d+$/.test(f); // humidity, height, condensate or cloud fraction of a pressure level, on every RSUB-th cell
@@ -114,7 +114,7 @@ uniform float uDayLight; uniform float uSunUp; uniform sampler2D uShadow; unifor
 uniform sampler2D uWx; uniform sampler2D uWx2; uniform vec3 uLight; uniform float uHaveWx;
 varying vec3 vW; varying float vDepth; uniform vec3 uCam; uniform vec3 uFogC; uniform vec2 uFogD; uniform float uTime;
 uniform sampler2D uOrtho; uniform vec4 uOrthoK; uniform sampler2D uLsTex; uniform float uLsOn;
-uniform float uMode; uniform float uSat; uniform float uSatC; uniform float uOpac; uniform float uIso; uniform float uIsoStep; uniform vec2 uMs;
+uniform float uMode; uniform float uSat; uniform float uSatC; uniform vec4 uSw; uniform float uSwW; uniform float uOpac; uniform float uIso; uniform float uIsoStep; uniform vec2 uMs;
 uniform vec3 uTemp[${C.TEMP.length}]; uniform float uTempV[${C.TEMP.length}];
 uniform vec3 uWind[${C.WSPD.length}]; uniform float uWindV[${C.WSPD.length}];
 uniform vec3 uRain[${C.RAIN.length}]; uniform float uRainV[${C.RAIN.length}];
@@ -204,11 +204,15 @@ void main(){
     vec4 w = texture2D(uWx, vUv), w2 = texture2D(uWx2, vUv);
     if(uMode < 1.5){ // CO2 anomaly: near the surface (R) or the column mean (G); A = inside PMAP's domain
       float a = clamp((uMode < 0.5 ? w.r : w.g) * 2.0 - 1.0, -1.0, 1.0);
-      c = mix(c, rampD(a), w.a * uOpac * (0.25 + 0.75 * smoothstep(0.0, 0.4, abs(a)))) * (lnd < 0.5 ? 0.9 : 1.0);
+      float sd = uSwW > 0.0 ? abs(dot(vXZ - uSw.xy, uSw.zw)) - uSwW : -1.0;  // km outside the CO2M strip (< 0: inside)
+      float inS = 1.0 - smoothstep(-0.5, 0.5, sd);
+      c = mix(c, rampD(a), inS * w.a * uOpac * (0.25 + 0.75 * smoothstep(0.0, 0.4, abs(a)))) * (lnd < 0.5 ? 0.9 : 1.0);
       shade = lnd < 0.5 ? 0.8 + 0.2 * diff : 0.55 + 0.5 * diff;
       if(uSat > 0.5){ // CO2M overpass: cloudy pixels (cloud cover in B) are not measured
-        float cl = smoothstep(uSatC - 0.02, uSatC + 0.02, w.b) * w.a;
+        float cl = smoothstep(uSatC - 0.02, uSatC + 0.02, w.b) * w.a * inS;
         c = mix(c, vec3(.88,.90,.93), 0.94 * cl); shade = mix(shade, 0.8 + 0.2 * diff, cl);
+        c *= mix(0.42, 1.0, inS);
+        if(uSwW > 0.0) c = mix(c, vec3(1.0, .82, .35), (1.0 - smoothstep(0.8, 1.8, abs(sd))) * 0.9);  // the edges of the strip
       }
     } else if(uMode < 2.5){
       c = mix(c, rampW(w2.g * 180.0), uOpac) * (lnd < 0.5 ? 0.8 : 1.0); shade = lnd < 0.5 ? 0.8 + 0.2 * diff : 0.5 + 0.6 * diff;
@@ -282,7 +286,7 @@ function makeTerrain() {
       uCoast: { value: coastTex }, uCoastK: { value: new THREE.Vector4(0, 0, 1, 0) },
       uOrtho: { value: orthoTex }, uOrthoK: { value: new THREE.Vector4(0, 0, 1, 0) }, uLsTex: { value: lsTex }, uLsOn: { value: 0 },
       uCam: { value: new THREE.Vector3() }, uFogC: { value: new THREE.Color(0.55, 0.62, 0.70) }, uFogD: { value: new THREE.Vector2(1e5, 2e5) }, uTime: { value: 0 },
-      uMode: { value: MODE }, uSat: { value: SAT ? 1 : 0 }, uSatC: { value: SAT ? SAT.cld : 0.05 }, uOpac: { value: OPAC[MODE] ?? 1 }, uIso: { value: 0 }, uIsoStep: { value: 4 }, uMs: { value: new THREE.Vector2(980, 1040) },
+      uMode: { value: MODE }, uSat: { value: SAT ? 1 : 0 }, uSatC: { value: SAT ? SAT.cld : 0.05 }, uSw: { value: new THREE.Vector4(...(SAT && SAT.sw ? SAT.sw.v : [0, 0, 1, 0])) }, uSwW: { value: SAT && SAT.sw ? SWATH / 2 : 0 }, uOpac: { value: OPAC[MODE] ?? 1 }, uIso: { value: 0 }, uIsoStep: { value: 4 }, uMs: { value: new THREE.Vector2(980, 1040) },
     },
   });
   mat.extensions = { derivatives: true };
@@ -1440,7 +1444,7 @@ function showHour() {
   $("now").disabled = true;
   $("when").textContent = FMT.format(new Date(t)) + " " + zoneName(t);
   setClock(t, h + (run.off || 0));
-  $("lead").textContent = SAT ? `CO2M overpass, about noon · ${Math.round(100 * SAT.clear)} % of the domain cloud-free` : `${leadText(h + (run.off || 0))} · ${model.name}`;
+  $("lead").textContent = SAT ? `CO2M overpass, about noon · ${SAT.sw ? `${Math.round(100 * SAT.sw.seen)} % of the domain measured in this pass` : `${Math.round(100 * SAT.clear)} % of the domain cloud-free`}` : `${leadText(h + (run.off || 0))} · ${model.name}`;
   $("legMean").textContent = `domain mean ${MEAN.co2.toFixed(1)} ppmv near the surface, ${MEAN.xc.toFixed(2)} ppmv column`;
   $("hour").value = h;
   $("prev").disabled = h <= 0;
@@ -1546,7 +1550,7 @@ function updateInfo() {
   const z = terrainAt(selected.x, selected.z), sg = (v, d) => (v >= 0 ? "+" : "") + f1(v, d);
   $("info").innerHTML = `<b>${C.nearTown(TOWNS, lat, lon)}</b><br><span class="k">${llText(lat, lon)} · terrain ${Math.round(z)} m</span><br>`
     + `CO2 near the surface <b>${f1(co)} ppmv</b> (${sg(co - MEAN.co2, 1)} on the domain)<br>`
-    + (SAT && SAT.m[c] > SAT.cld * 255 ? `Column CO2: <b>hidden by cloud</b> (cover ${Math.round(SAT.m[c] / 2.55)} %)<br>` : `Column CO2 (XCO2) <b>${f1(x, 2)} ppmv</b> (${sg(x - MEAN.xc, 2)})<br>`)
+    + (SAT && SAT.sw && !inSwath(SAT.sw.v, selected.x, selected.z) ? "Column CO2: <b>outside this satellite pass</b><br>" : SAT && SAT.m[c] > SAT.cld * 255 ? `Column CO2: <b>hidden by cloud</b> (cover ${Math.round(SAT.m[c] / 2.55)} %)<br>` : `Column CO2 (XCO2) <b>${f1(x, 2)} ppmv</b> (${sg(x - MEAN.xc, 2)})<br>`)
     + `Wind <b>${C.compass16(dir)} ${Math.round(kmh)} km/h</b> (lowest model level)<br>`
     + `<div class="row" style="margin-top:6px"><button id="openMg">CO2 here over time</button><button id="orbitHere">Orbit here</button></div>`;
   $("openMg").onclick = () => { $("mg").hidden = false; drawMeteogram(); };
@@ -1964,7 +1968,7 @@ function viewHash() {
   q.set("cam", [...camera.position.toArray(), ...controls.target.toArray()].map(r1).join(","));
   if (selected) q.set("p", `${selected.lat.toFixed(3)},${selected.lon.toFixed(3)}`);
   if (document.body.classList.contains("bare")) q.set("bare", 1);
-  if (SAT) q.set("sat", 1);
+  if (SAT) q.set("sat", $("satPass").value);
   q.set("lay", MODE); q.set("iso", $("iso").checked ? 1 : 0); q.set("cl", $("clouds").checked ? 1 : 0); q.set("dn", $("night").checked ? 1 : 0);
   return q.toString();
 }
@@ -1993,14 +1997,35 @@ async function applyHash() {
   if (q.has("iso")) { $("iso").checked = q.get("iso") === "1"; applyIso(); }
   if (q.has("cl")) { $("clouds").checked = q.get("cl") === "1"; showHour(); }
   if (q.has("dn")) { $("night").checked = q.get("dn") === "1"; showHour(); }
-  if (q.get("sat") === "1") await satView();
+  if (q.has("sat")) { if ([...$("satPass").options].some((o) => o.value === q.get("sat"))) $("satPass").value = q.get("sat"); await satView(); }
 }
 
 // ---------- timeline ----------
 // ---------- the CO2M view: the column at the overpass, cloudy pixels masked; any change of time, run or layer leaves it ----------
+// One pass: a strip SWATH km wide along the ground track. The orbit (inclination 98.2 deg, southbound at noon) crosses 37 N
+// heading 13 deg west of south: 10 deg from the orbit plane, 3 more from the Earth's rotation. No real tracks exist before
+// launch, so the strip is centred on a city.
+const SWATH = 250, TRACK = 13, PASSES = { sf: [37.77, -122.42], la: [34.05, -118.25] };
+const inSwath = (v, x, z) => Math.abs((x - v[0]) * v[2] + (z - v[1]) * v[3]) <= SWATH / 2;
+function satPass() {
+  if (!SAT) return;
+  const p = PASSES[$("satPass").value], u = terrainMesh.material.uniforms;
+  SAT.sw = null;
+  if (p) {
+    const [x, z] = sceneOf(...p), a = TRACK * Math.PI / 180, d = 0.5;  // a point up the track, d degrees north
+    const [x2, z2] = sceneOf(p[0] + d, p[1] + d * Math.tan(a) / Math.cos(p[0] * Math.PI / 180)), L = Math.hypot(x2 - x, z2 - z);
+    const v = [x, z, (z2 - z) / L, -(x2 - x) / L];  // a point on the track and the unit vector across it
+    let n = 0, seen = 0;
+    for (let c = 0; c < N; c++) if (!COVER || COVER[c]) { n++; if (SAT.m[c] <= SAT.cld * 255 && inSwath(v, xOfI(c % G.nx), zOfJ(Math.floor(c / G.nx)))) seen++; }
+    SAT.sw = { v, seen: seen / n };
+    u.uSw.value.set(...v);
+  }
+  u.uSwW.value = p ? SWATH / 2 : 0;
+  $("satClear").textContent = SAT.sw ? `One ${SWATH} km pass measures ${Math.round(100 * SAT.sw.seen)} % of the domain (example track).` : `${Math.round(100 * SAT.clear)} % of the domain is cloud-free.`;
+}
 function satOff() {
   if (!SAT) return;
-  SAT = null; terrainMesh.material.uniforms.uSat.value = 0;
+  SAT = null; terrainMesh.material.uniforms.uSat.value = 0; terrainMesh.material.uniforms.uSwW.value = 0; $("satPass").hidden = true;
   $("co2m").classList.remove("on"); $("legSat").hidden = true;
 }
 let satBusy = false;
@@ -2021,7 +2046,7 @@ async function satView() {
     SAT = { ...s, m };
     const u = terrainMesh.material.uniforms; u.uSat.value = 1; u.uSatC.value = s.cld;
     $("co2m").classList.add("on"); $("legSat").hidden = false;
-    $("satClear").textContent = `${Math.round(100 * s.clear)} % of the domain is cloud-free.`;
+    $("satPass").hidden = false; satPass();
     setHour(s.h);
   } catch (e) { toast("CO2M view: " + e.message); } finally { satBusy = false; }
 }
@@ -2327,6 +2352,7 @@ async function main() {
   $("fNow").onclick = () => { const h = nowHour(); if (h !== null) setHour(h); };
   $("fHide").onclick = () => toggleBare();
   $("co2m").onclick = satView;
+  $("satPass").onchange = () => { satPass(); showHour(); };
   $("rec").onclick = $("fRec").onclick = () => (rec ? stopRec() : startRec());
   $("snap").onclick = () => { snapWanted = true; };
   if (!recMime()) $("recNote").textContent = "This browser cannot record video here; snapshots still work.";
