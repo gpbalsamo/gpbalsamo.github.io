@@ -1748,14 +1748,12 @@ async function hold(sec) { const t = performance.now() + sec * 1000; while (FLY 
 const FLY_CITIES = [["San Francisco Bay", 37.70, -122.25], ["Los Angeles basin", 34.03, -118.25]];
 async function flyover() {
   if (FLY) { FLY.stop = true; return; }
-  FLY = { stop: false, speed: $("speed").value };
+  FLY = { stop: false, last: false };  // last: the final pass, which ends at the last hour
   $("flyover").textContent = "■ Stop";
   if (RUNLOAD) { status("Loading the forecast for the fly-over…"); try { await RUNLOAD; } catch (e) { /* reported by selectRun */ } status(""); }
   if (FLY.stop) { FLY = null; $("flyover").textContent = "Fly-over 🎬"; return; }
   const H = Number($("flyH").value), Dk = Number($("flyD").value), T = Number($("flyT").value);
   togglePlay(false); setHour(0);
-  const setSpeed = (v) => { $("speed").value = $("fSpeed").value = v; };
-  setSpeed("1");  // at 1x the 24 h last as long as the flight; it can still be changed on the way
   await tourAll(); await waitFly();
   if ($("flyRec").checked && !rec) startRec();
   togglePlay(true);
@@ -1771,11 +1769,11 @@ async function flyover() {
     if (FLY.stop) break;
     await tourAll(); await waitFly();
   }
+  FLY.last = true;
   while (FLY && !FLY.stop && hour < HMAX - 1e-3) await sleep(0.2);  // the rest of the forecast over the whole domain
   await hold(1);
   togglePlay(false);
   if (rec) stopRec();
-  if ($("speed").value === "1") setSpeed(FLY.speed);
   FLY = null;
   $("flyover").textContent = "Fly-over 🎬";
 }
@@ -2096,7 +2094,7 @@ function frame(now) {
     if (fly.t >= 1) { fly = null; if (orbit && orbit.pending) { orbit.pending = false; orbit.on = true; } }
   }
   if (orbit && orbit.on && !fly) stepOrbit(dt);
-  if (playing && R) { const h = hour + dt * PLAY * Number($("speed").value); setHour(h > HMAX ? (FLY ? HMAX : rec && rec.loop ? HMAX + 1e-3 : 0) : h); }
+  if (playing && R) { const h = hour + dt * PLAY * Number($("speed").value); setHour(h > HMAX ? (FLY ? (FLY.last ? HMAX : 0) : rec && rec.loop ? HMAX + 1e-3 : 0) : h); }
   controls.update();
   const dist = camera.position.distanceTo(controls.target);
   if (REG) { // keep the camera above the ground (high terrain exaggeration, close-up tiles)
