@@ -15,7 +15,7 @@ const runCache = new Map(), terrCache = new Map();
 const DEC = {};
 const PRHI = 60, ZSHI = 6000; // display texture: hourly precipitation (sqrt) and snow level ranges
 const PHONE = matchMedia("(max-width: 700px)").matches || (matchMedia("(pointer: coarse)").matches && innerHeight < 500);
-let MODE = 0, RLEV = [], RW = 0, RH = 0; // landscape colour mode; humidity levels (hPa, ascending height), their grid
+let MODE = 1, RLEV = [], RW = 0, RH = 0; // landscape colour mode; humidity levels (hPa, ascending height), their grid
 const OPAC = { 0: 0.85, 1: 0.85, 2: 0.7 };
 // CO2 anomaly ranges of the colour scale (ppmv, +- the value at the ends); MEAN: domain means of the displayed time
 const AN = { co2: 20, xc: 1 }, MEAN = { co2: NaN, xc: NaN };
@@ -2265,7 +2265,7 @@ async function main() {
   $("modes").innerHTML = MODES.map((t, k) => `<button data-m="${k}">${t}</button>`).join("");
   for (const b of $("modes").children) b.onclick = () => setMode(Number(b.dataset.m));
   $("opac").oninput = () => { OPAC[MODE] = Number($("opac").value); setMode(MODE); };
-  setMode(0);
+  setMode(1);  // opens on the column CO2
   $("iso").onchange = applyIso; $("isoStep").onchange = applyIso;
   for (const id of ["clouds", "clev", "cthr", "cden", "cdet", "cself", "orig", "cdetOn", "tshadow", "cfine", "csee"]) $(id).oninput = () => updateClouds(hour);
   for (const id of ["clouds", "cself", "orig", "cdetOn", "tshadow", "clev"]) $(id).onchange = () => updateClouds(hour);
