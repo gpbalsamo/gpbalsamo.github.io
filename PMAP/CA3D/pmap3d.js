@@ -19,6 +19,7 @@ let MODE = 1, RLEV = [], RW = 0, RH = 0; // landscape colour mode; humidity leve
 const OPAC = { 0: 0.85, 1: 0.85, 2: 0.7 };
 // CO2 anomaly ranges of the colour scale (ppmv, +- the value at the ends); MEAN: domain means of the displayed time
 let SAT = null;  // the CO2M overpass view: {h, cld, clear, m: cloud cover 0..255 per cell, sw: the strip or null}, or null
+let OCO = null;  // the OCO-2 view: run.oco {h, from, to, cells: [[lat, lon, ppmv]]} + {mesh, pts, shift}, or null
 const AN = { co2: 20, xc: 1 }, MEAN = { co2: NaN, xc: NaN };
 let co2F = null, xcF = null;
 const isRh = (f) => /^[rhwc]\d+$/.test(f); // humidity, height, condensate or cloud fraction of a pressure level, on every RSUB-th cell
@@ -315,7 +316,7 @@ function setHeights() {
   for (const L of LMK) lmkHeights(L, e);
   $("exagV").textContent = e + "×";
   for (const q of particles || []) q.hist.length = 0;
-  placeMarker();
+  placeMarker(); ocoMesh();
   if (typeof updateCloudBox === "function") updateCloudBox();
 }
 
@@ -1444,7 +1445,8 @@ function showHour() {
   $("now").disabled = true;
   $("when").textContent = FMT.format(new Date(t)) + " " + zoneName(t);
   setClock(t, h + (run.off || 0));
-  $("lead").textContent = SAT ? `CO2M overpass, about noon · ${SAT.sw ? `${Math.round(100 * SAT.sw.seen)} % of the domain measured in this pass` : `${Math.round(100 * SAT.clear)} % of the domain cloud-free`}` : `${leadText(h + (run.off || 0))} · ${model.name}`;
+  ocoColours();
+  $("lead").textContent = OCO ? `OCO-2 pass, ${OCO.from}–${OCO.to} UTC · squares: measured, map: ${model.name}` : SAT ? `CO2M overpass, about noon · ${SAT.sw ? `${Math.round(100 * SAT.sw.seen)} % of the domain measured in this pass` : `${Math.round(100 * SAT.clear)} % of the domain cloud-free`}` : `${leadText(h + (run.off || 0))} · ${model.name}`;
   $("legMean").textContent = `domain mean ${MEAN.co2.toFixed(1)} ppmv near the surface, ${MEAN.xc.toFixed(2)} ppmv column`;
   $("hour").value = h;
   $("prev").disabled = h <= 0;
@@ -1476,7 +1478,7 @@ function FMTUTC(ms) { const d = new Date(ms); return `${d.getUTCDate()} ${d.toLo
 async function selectRun() {
   model = M.models.find((m) => m.id === $("model").value);
   run = model.runs.find((r) => r.key === $("run").value) || model.runs[0];
-  satOff(); $("co2m").hidden = !run.sat;
+  satOff(); ocoOff(); $("co2m").hidden = !run.sat; $("oco2").hidden = !run.oco;
   const head = issued();
   status(head + "Loading…");
   try {
@@ -1551,6 +1553,7 @@ function updateInfo() {
   $("info").innerHTML = `<b>${C.nearTown(TOWNS, lat, lon)}</b><br><span class="k">${llText(lat, lon)} · terrain ${Math.round(z)} m</span><br>`
     + `CO2 near the surface <b>${f1(co)} ppmv</b> (${sg(co - MEAN.co2, 1)} on the domain)<br>`
     + (SAT && SAT.sw && !inSwath(SAT.sw.v, selected.x, selected.z) ? "Column CO2: <b>outside this satellite pass</b><br>" : SAT && SAT.m[c] > SAT.cld * 255 ? `Column CO2: <b>hidden by cloud</b> (cover ${Math.round(SAT.m[c] / 2.55)} %)<br>` : `Column CO2 (XCO2) <b>${f1(x, 2)} ppmv</b> (${sg(x - MEAN.xc, 2)})<br>`)
+    + ocoInfo()
     + `Wind <b>${C.compass16(dir)} ${Math.round(kmh)} km/h</b> (lowest model level)<br>`
     + `<div class="row" style="margin-top:6px"><button id="openMg">CO2 here over time</button><button id="orbitHere">Orbit here</button></div>`;
   $("openMg").onclick = () => { $("mg").hidden = false; drawMeteogram(); };
@@ -1969,6 +1972,7 @@ function viewHash() {
   if (selected) q.set("p", `${selected.lat.toFixed(3)},${selected.lon.toFixed(3)}`);
   if (document.body.classList.contains("bare")) q.set("bare", 1);
   if (SAT) q.set("sat", $("satPass").value);
+  if (OCO) q.set("oco", 1);
   q.set("lay", MODE); q.set("iso", $("iso").checked ? 1 : 0); q.set("cl", $("clouds").checked ? 1 : 0); q.set("dn", $("night").checked ? 1 : 0);
   return q.toString();
 }
@@ -1998,6 +2002,7 @@ async function applyHash() {
   if (q.has("cl")) { $("clouds").checked = q.get("cl") === "1"; showHour(); }
   if (q.has("dn")) { $("night").checked = q.get("dn") === "1"; showHour(); }
   if (q.has("sat")) { if ([...$("satPass").options].some((o) => o.value === q.get("sat"))) $("satPass").value = q.get("sat"); await satView(); }
+  if (q.get("oco") === "1") await ocoView(cam.length === 6);
 }
 
 // ---------- timeline ----------
@@ -2042,7 +2047,7 @@ async function satView() {
     if (run !== rn || im.w * im.h !== N) return;
     const m = new Uint8Array(N);
     for (let c = 0; c < N; c++) wxData[4 * c + 2] = m[c] = im.rgba[4 * c];
-    togglePlay(false); setMode(1);
+    togglePlay(false); ocoOff(); setMode(1);
     SAT = { ...s, m };
     const u = terrainMesh.material.uniforms; u.uSat.value = 1; u.uSatC.value = s.cld;
     $("co2m").classList.add("on"); $("legSat").hidden = false;
@@ -2050,7 +2055,68 @@ async function satView() {
     setHour(s.h);
   } catch (e) { toast("CO2M view: " + e.message); } finally { satBusy = false; }
 }
-function setHour(h) { if (SAT && Math.abs(h - SAT.h) > 1e-3) satOff(); hour = Math.max(0, Math.min(HMAX, h)); if (rec && rec.loop && h > HMAX) { stopRec(); togglePlay(false); } showHour(); }
+// ---------- the OCO-2 view: a real pass, its good soundings averaged on PMAP's 3 km columns, as squares over PMAP's column CO2 ----------
+// Both keep the page's colour scale. OCO-2 and PMAP differ by a constant offset, so the measurements are shifted to PMAP's mean over the
+// same cells: the colours compare the pattern. The legend gives the shift.
+const OCOKM = 2.3;  // side of a square (the cells are 3 km apart: PMAP shows between them)
+const RDBU = [[.02, .19, .38], [.26, .58, .76], [.97, .97, .97], [.84, .38, .30], [.40, .0, .12]];  // rampD of the shader
+function rdbu(a) { const q = Math.max(-1, Math.min(1, a)) * 2 + 2, k = Math.min(3, Math.floor(q)); return RDBU[k].map((v, i) => v + (q - k) * (RDBU[k + 1][i] - v)); }
+function ocoMesh() {  // the squares, laid on the terrain at its height scale (a dark one underneath makes the outline)
+  if (!OCO) return;
+  if (OCO.mesh) { scene.remove(OCO.mesh); OCO.mesh.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  OCO.mesh = new THREE.Group();
+  for (const [half, lift, order] of [[OCOKM / 2 + 0.16, 0.06, 5], [OCOKM / 2, 0.09, 6]]) {
+    const pos = new Float32Array(OCO.pts.length * 12), idx = [];
+    OCO.pts.forEach(([x, z], k) => {
+      const y = Math.max(...[[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => terrainAt(x + a * half, z + b * half) || 0)) / 1000 * exag() + lift;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], i) => pos.set([x + a * half, y, z + b * half], 12 * k + 3 * i));
+      idx.push(4 * k, 4 * k + 2, 4 * k + 1, 4 * k, 4 * k + 3, 4 * k + 2);
+    });
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pos.length).fill(0.08), 3)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthTest: false, transparent: true })); m.renderOrder = order; OCO.mesh.add(m);
+  }
+  scene.add(OCO.mesh); ocoColours();
+}
+function ocoColours() {
+  if (!OCO || !OCO.mesh || !xcF) return;
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  OCO.shift = mean(OCO.pts.map(([, , c]) => xcF[c])) - mean(OCO.cells.map((c) => c[2]));
+  const col = OCO.mesh.children[1].geometry.attributes.color;
+  OCO.cells.forEach((c, k) => { const v = rdbu((c[2] + OCO.shift - MEAN.xc) / AN.xc); for (let i = 0; i < 4; i++) col.setXYZ(4 * k + i, ...v); });
+  col.needsUpdate = true;
+  $("ocoNote").textContent = `${OCO.cells.length} cells of 3 km, moved by ${OCO.shift >= 0 ? "+" : "−"}${Math.abs(OCO.shift).toFixed(1)} ppmv to PMAP's mean over them, to compare the pattern.`;
+}
+function ocoInfo() {
+  if (!OCO || !selected) return "";
+  let b = null, d = 1.6;
+  OCO.pts.forEach(([x, z], k) => { const e = Math.hypot(x - selected.x, z - selected.z); if (e < d) { d = e; b = k; } });
+  return b === null ? "" : `OCO-2 measured <b>${OCO.cells[b][2].toFixed(2)} ppmv</b> here<br>`;
+}
+function ocoOff() {
+  if (!OCO) return;
+  if (OCO.mesh) { scene.remove(OCO.mesh); OCO.mesh.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  OCO = null; $("oco2").classList.remove("on"); $("legOco").hidden = true;
+}
+let ocoBusy = false;
+async function ocoView(keepCam) {
+  if (OCO) { ocoOff(); showHour(); return; }
+  if (ocoBusy || !run || !run.oco) return;
+  ocoBusy = true;
+  try {
+    if (FLY) FLY.stop = true;
+    togglePlay(false);
+    const rn = run, o = rn.oco;
+    if (HMAX < o.h && RUNLOAD) { toast("Loading the forecast up to the satellite pass…"); while (run === rn && HMAX < o.h && R && (R.ready ?? R.nt) < R.nt) await sleep(0.2); }
+    if (run !== rn) return;
+    togglePlay(false); satOff(); setMode(1); setHour(o.h);
+    if (orbit && (orbit.on || orbit.pending)) stopOrbit();
+    const pts = o.cells.map(([lat, lon]) => { const [x, z] = sceneOf(lat, lon), c = cellAt(x, z); return [x, z, c[0] * G.nx + c[1]]; });
+    OCO = { ...o, pts }; $("oco2").classList.add("on"); $("legOco").hidden = false;
+    ocoMesh(); showHour();
+    if (keepCam !== true) { const x = pts.reduce((a, q) => a + q[0], 0) / pts.length, z = pts.reduce((a, q) => a + q[1], 0) / pts.length; flyTo(new THREE.Vector3(x, terrainAt(x, z) / 1000 * exag(), z), 75, new THREE.Vector3(0, 0.88, 0.48).normalize(), 2); }
+  } catch (e) { ocoOff(); toast("OCO-2 view: " + e.message); } finally { ocoBusy = false; }
+}
+function setHour(h) { if (OCO && Math.abs(h - OCO.h) > 1e-3) ocoOff(); if (SAT && Math.abs(h - SAT.h) > 1e-3) satOff(); hour = Math.max(0, Math.min(HMAX, h)); if (rec && rec.loop && h > HMAX) { stopRec(); togglePlay(false); } showHour(); }
 function togglePlay(on) {
   playing = on ?? !playing;
   for (const id of ["play", "fPlay"]) { $(id).textContent = playing ? "❚❚" + (id === "play" ? " Pause" : "") : "▶" + (id === "play" ? " Play" : ""); $(id).classList.toggle("on", playing); }
@@ -2213,7 +2279,7 @@ addEventListener("keydown", (e) => {
 // ---------- landscape colour mode and isobars ----------
 const MODES = ["CO2 near surface", "Column CO2", "Wind speed", "Terrain"];
 function setMode(m) {
-  if (m !== 1 && SAT) { satOff(); showHour(); }
+  if (m !== 1 && (SAT || OCO)) { satOff(); ocoOff(); showHour(); }
   MODE = m;
   const u = terrainMesh.material.uniforms;
   u.uMode.value = m;
@@ -2351,7 +2417,7 @@ async function main() {
   $("fNext").onclick = () => setHour(hour + 1);
   $("fNow").onclick = () => { const h = nowHour(); if (h !== null) setHour(h); };
   $("fHide").onclick = () => toggleBare();
-  $("co2m").onclick = satView;
+  $("co2m").onclick = satView; $("oco2").onclick = () => ocoView();
   $("satPass").onchange = () => { satPass(); showHour(); };
   $("rec").onclick = $("fRec").onclick = () => (rec ? stopRec() : startRec());
   $("snap").onclick = () => { snapWanted = true; };
