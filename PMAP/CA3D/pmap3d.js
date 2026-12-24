@@ -18,6 +18,7 @@ const PHONE = matchMedia("(max-width: 700px)").matches || (matchMedia("(pointer:
 let MODE = 1, RLEV = [], RW = 0, RH = 0; // landscape colour mode; humidity levels (hPa, ascending height), their grid
 const OPAC = { 0: 0.85, 1: 0.85, 2: 0.7 };
 // CO2 anomaly ranges of the colour scale (ppmv, +- the value at the ends); MEAN: domain means of the displayed time
+let SAT = null;  // the CO2M overpass view: {h, cld, clear, m: cloud cover 0..255 per cell}, or null
 const AN = { co2: 20, xc: 1 }, MEAN = { co2: NaN, xc: NaN };
 let co2F = null, xcF = null;
 const isRh = (f) => /^[rhwc]\d+$/.test(f); // humidity, height, condensate or cloud fraction of a pressure level, on every RSUB-th cell
@@ -113,7 +114,7 @@ uniform float uDayLight; uniform float uSunUp; uniform sampler2D uShadow; unifor
 uniform sampler2D uWx; uniform sampler2D uWx2; uniform vec3 uLight; uniform float uHaveWx;
 varying vec3 vW; varying float vDepth; uniform vec3 uCam; uniform vec3 uFogC; uniform vec2 uFogD; uniform float uTime;
 uniform sampler2D uOrtho; uniform vec4 uOrthoK; uniform sampler2D uLsTex; uniform float uLsOn;
-uniform float uMode; uniform float uOpac; uniform float uIso; uniform float uIsoStep; uniform vec2 uMs;
+uniform float uMode; uniform float uSat; uniform float uSatC; uniform float uOpac; uniform float uIso; uniform float uIsoStep; uniform vec2 uMs;
 uniform vec3 uTemp[${C.TEMP.length}]; uniform float uTempV[${C.TEMP.length}];
 uniform vec3 uWind[${C.WSPD.length}]; uniform float uWindV[${C.WSPD.length}];
 uniform vec3 uRain[${C.RAIN.length}]; uniform float uRainV[${C.RAIN.length}];
@@ -205,6 +206,10 @@ void main(){
       float a = clamp((uMode < 0.5 ? w.r : w.g) * 2.0 - 1.0, -1.0, 1.0);
       c = mix(c, rampD(a), w.a * uOpac * (0.25 + 0.75 * smoothstep(0.0, 0.4, abs(a)))) * (lnd < 0.5 ? 0.9 : 1.0);
       shade = lnd < 0.5 ? 0.8 + 0.2 * diff : 0.55 + 0.5 * diff;
+      if(uSat > 0.5){ // CO2M overpass: cloudy pixels (cloud cover in B) are not measured
+        float cl = smoothstep(uSatC - 0.02, uSatC + 0.02, w.b) * w.a;
+        c = mix(c, vec3(.88,.90,.93), 0.94 * cl); shade = mix(shade, 0.8 + 0.2 * diff, cl);
+      }
     } else if(uMode < 2.5){
       c = mix(c, rampW(w2.g * 180.0), uOpac) * (lnd < 0.5 ? 0.8 : 1.0); shade = lnd < 0.5 ? 0.8 + 0.2 * diff : 0.5 + 0.6 * diff;
     }
@@ -277,7 +282,7 @@ function makeTerrain() {
       uCoast: { value: coastTex }, uCoastK: { value: new THREE.Vector4(0, 0, 1, 0) },
       uOrtho: { value: orthoTex }, uOrthoK: { value: new THREE.Vector4(0, 0, 1, 0) }, uLsTex: { value: lsTex }, uLsOn: { value: 0 },
       uCam: { value: new THREE.Vector3() }, uFogC: { value: new THREE.Color(0.55, 0.62, 0.70) }, uFogD: { value: new THREE.Vector2(1e5, 2e5) }, uTime: { value: 0 },
-      uMode: { value: MODE }, uOpac: { value: OPAC[MODE] ?? 1 }, uIso: { value: 0 }, uIsoStep: { value: 4 }, uMs: { value: new THREE.Vector2(980, 1040) },
+      uMode: { value: MODE }, uSat: { value: SAT ? 1 : 0 }, uSatC: { value: SAT ? SAT.cld : 0.05 }, uOpac: { value: OPAC[MODE] ?? 1 }, uIso: { value: 0 }, uIsoStep: { value: 4 }, uMs: { value: new THREE.Vector2(980, 1040) },
     },
   });
   mat.extensions = { derivatives: true };
@@ -1435,7 +1440,7 @@ function showHour() {
   $("now").disabled = true;
   $("when").textContent = FMT.format(new Date(t)) + " " + zoneName(t);
   setClock(t, h + (run.off || 0));
-  $("lead").textContent = `${leadText(h + (run.off || 0))} · ${model.name}`;
+  $("lead").textContent = SAT ? `CO2M overpass, about noon · ${Math.round(100 * SAT.clear)} % of the domain cloud-free` : `${leadText(h + (run.off || 0))} · ${model.name}`;
   $("legMean").textContent = `domain mean ${MEAN.co2.toFixed(1)} ppmv near the surface, ${MEAN.xc.toFixed(2)} ppmv column`;
   $("hour").value = h;
   $("prev").disabled = h <= 0;
@@ -1467,6 +1472,7 @@ function FMTUTC(ms) { const d = new Date(ms); return `${d.getUTCDate()} ${d.toLo
 async function selectRun() {
   model = M.models.find((m) => m.id === $("model").value);
   run = model.runs.find((r) => r.key === $("run").value) || model.runs[0];
+  satOff(); $("co2m").hidden = !run.sat;
   const head = issued();
   status(head + "Loading…");
   try {
@@ -1540,7 +1546,7 @@ function updateInfo() {
   const z = terrainAt(selected.x, selected.z), sg = (v, d) => (v >= 0 ? "+" : "") + f1(v, d);
   $("info").innerHTML = `<b>${C.nearTown(TOWNS, lat, lon)}</b><br><span class="k">${llText(lat, lon)} · terrain ${Math.round(z)} m</span><br>`
     + `CO2 near the surface <b>${f1(co)} ppmv</b> (${sg(co - MEAN.co2, 1)} on the domain)<br>`
-    + `Column CO2 (XCO2) <b>${f1(x, 2)} ppmv</b> (${sg(x - MEAN.xc, 2)})<br>`
+    + (SAT && SAT.m[c] > SAT.cld * 255 ? `Column CO2: <b>hidden by cloud</b> (cover ${Math.round(SAT.m[c] / 2.55)} %)<br>` : `Column CO2 (XCO2) <b>${f1(x, 2)} ppmv</b> (${sg(x - MEAN.xc, 2)})<br>`)
     + `Wind <b>${C.compass16(dir)} ${Math.round(kmh)} km/h</b> (lowest model level)<br>`
     + `<div class="row" style="margin-top:6px"><button id="openMg">CO2 here over time</button><button id="orbitHere">Orbit here</button></div>`;
   $("openMg").onclick = () => { $("mg").hidden = false; drawMeteogram(); };
@@ -1958,6 +1964,7 @@ function viewHash() {
   q.set("cam", [...camera.position.toArray(), ...controls.target.toArray()].map(r1).join(","));
   if (selected) q.set("p", `${selected.lat.toFixed(3)},${selected.lon.toFixed(3)}`);
   if (document.body.classList.contains("bare")) q.set("bare", 1);
+  if (SAT) q.set("sat", 1);
   q.set("lay", MODE); q.set("iso", $("iso").checked ? 1 : 0); q.set("cl", $("clouds").checked ? 1 : 0); q.set("dn", $("night").checked ? 1 : 0);
   return q.toString();
 }
@@ -1986,10 +1993,39 @@ async function applyHash() {
   if (q.has("iso")) { $("iso").checked = q.get("iso") === "1"; applyIso(); }
   if (q.has("cl")) { $("clouds").checked = q.get("cl") === "1"; showHour(); }
   if (q.has("dn")) { $("night").checked = q.get("dn") === "1"; showHour(); }
+  if (q.get("sat") === "1") await satView();
 }
 
 // ---------- timeline ----------
-function setHour(h) { hour = Math.max(0, Math.min(HMAX, h)); if (rec && rec.loop && h > HMAX) { stopRec(); togglePlay(false); } showHour(); }
+// ---------- the CO2M view: the column at the overpass, cloudy pixels masked; any change of time, run or layer leaves it ----------
+function satOff() {
+  if (!SAT) return;
+  SAT = null; terrainMesh.material.uniforms.uSat.value = 0;
+  $("co2m").classList.remove("on"); $("legSat").hidden = true;
+}
+let satBusy = false;
+async function satView() {
+  if (SAT) { satOff(); showHour(); return; }
+  if (satBusy || !run || !run.sat) return;
+  satBusy = true;
+  try {
+    if (FLY) FLY.stop = true;
+    togglePlay(false);
+    const rn = run, s = rn.sat;
+    if (HMAX < s.h && RUNLOAD) { toast("Loading the forecast up to the overpass…"); while (run === rn && HMAX < s.h && R && (R.ready ?? R.nt) < R.nt) await sleep(0.2); }
+    const im = await loadPixels(`${DATA}${model.id}/${rn.key}/sat.webp`);
+    if (run !== rn || im.w * im.h !== N) return;
+    const m = new Uint8Array(N);
+    for (let c = 0; c < N; c++) wxData[4 * c + 2] = m[c] = im.rgba[4 * c];
+    togglePlay(false); setMode(1);
+    SAT = { ...s, m };
+    const u = terrainMesh.material.uniforms; u.uSat.value = 1; u.uSatC.value = s.cld;
+    $("co2m").classList.add("on"); $("legSat").hidden = false;
+    $("satClear").textContent = `${Math.round(100 * s.clear)} % of the domain is cloud-free.`;
+    setHour(s.h);
+  } catch (e) { toast("CO2M view: " + e.message); } finally { satBusy = false; }
+}
+function setHour(h) { if (SAT && Math.abs(h - SAT.h) > 1e-3) satOff(); hour = Math.max(0, Math.min(HMAX, h)); if (rec && rec.loop && h > HMAX) { stopRec(); togglePlay(false); } showHour(); }
 function togglePlay(on) {
   playing = on ?? !playing;
   for (const id of ["play", "fPlay"]) { $(id).textContent = playing ? "❚❚" + (id === "play" ? " Pause" : "") : "▶" + (id === "play" ? " Play" : ""); $(id).classList.toggle("on", playing); }
@@ -2152,6 +2188,7 @@ addEventListener("keydown", (e) => {
 // ---------- landscape colour mode and isobars ----------
 const MODES = ["CO2 near surface", "Column CO2", "Wind speed", "Terrain"];
 function setMode(m) {
+  if (m !== 1 && SAT) { satOff(); showHour(); }
   MODE = m;
   const u = terrainMesh.material.uniforms;
   u.uMode.value = m;
@@ -2289,6 +2326,7 @@ async function main() {
   $("fNext").onclick = () => setHour(hour + 1);
   $("fNow").onclick = () => { const h = nowHour(); if (h !== null) setHour(h); };
   $("fHide").onclick = () => toggleBare();
+  $("co2m").onclick = satView;
   $("rec").onclick = $("fRec").onclick = () => (rec ? stopRec() : startRec());
   $("snap").onclick = () => { snapWanted = true; };
   if (!recMime()) $("recNote").textContent = "This browser cannot record video here; snapshots still work.";
