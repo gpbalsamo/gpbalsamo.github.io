@@ -1,26 +1,13 @@
-// pmap3d.js: 3D CO2 viewer of the PMAP California forecasts (pmap-california/viz3d). A cut of FIAB's geo3d.js
-// (FIAB geo3d.js, e263dd0) with its terrain, close-up DEM, coast, aerial photos, OSM buildings,
-// wind trails, fly-to, orbits, city tours and recording; the weather layers (rain, snow, temperature, isobars, cloud)
-// are replaced by CO2: the near-surface CO2 and the column mean (XCO2) as anomalies from the domain mean of the moment,
-// played continuously (frames every few minutes, interpolated linearly in time), and a scripted fly-over.
-// The original header follows.
-// 3D terrain-weather viewer for the FIAB domains (NZ3D, NO3D, CA3D, CONUS3D): terrain relief (IFS TCo7999 orography,
-// one lattice per region) with the model precipitation painted on it (snow above the snow level), animated 10 m wind
-// trails, an hourly timeline and a point meteogram. A generalisation of viz/it3d to projected grids ("lcc") and to
-// model frames every S hours, the hourly values being made here (core.js). Data from build3d.py and terrain3d.py.
-// 2026-11 additions: landscape colour modes (rain/snow, temperature, wind speed, terrain) with opacity, MSLP isobars
-// (traced in the terrain shader), ray-marched 3D cloud from the relative humidity on pressure levels, fly-to and orbit
-// around a place, playback speed, top-down view, a clear view with a floating toolbar on phones, and a text forecast
-// made by rules from the point values.
-// 2026-11 (3): 3D buildings from OpenStreetMap (osm3d.py tiles), Neil-style map time label, orbit readouts.
-// 2026-11 (2): terrain height to 20x, cloud texture inside the cloud and see-through, falling rain (with splashes) and
-// snow near the view, video recording and snapshots of the view.
+// pmap3d.js: 3D CO2 viewer of the PMAP + IFS physics forecasts over California: terrain relief, close-up DEM, coast,
+// aerial photos and OpenStreetMap buildings; near-surface CO2 and the column mean (XCO2) as anomalies from the domain
+// mean of the moment, played continuously (frames every few minutes, interpolated linearly in time); wind trails at the
+// lowest model level, fly-to, orbits, a scripted fly-over, and video recording. Provenance of the code: README.md.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as C from "./core.js";
 
 const $ = (id) => document.getElementById(id);
-const DATA = "data/", DEMDIR = "../../ANEMOI/CA3D/dem/", BLDDIR = "../../ANEMOI/CA3D/bld/"; // dem/ beside data/ (the live chain mirrors data/ with --delete)
+const DATA = "data/", DEMDIR = "../../ANEMOI/CA3D/dem/", BLDDIR = "../../ANEMOI/CA3D/bld/"; // dem/ beside data/
 let M, TOWNS, G, GR, N, CX, CZ, REG, terrainH, landT, COVER = null;
 let RUNLOAD = null;  // the loading run (a promise), awaited by the fly-over
 let model, run, R = null, hour = 0, playing = false, playTimer = null, HMAX = 72;
@@ -1670,7 +1657,7 @@ function placeClock() {  // left of the control panel when it is at the top righ
     if (i.width && !$("intro").classList.contains("open") && r.left < i.right + 8 && r.top < i.bottom) top = i.bottom + 10;
   }
   el.style.right = right + "px"; el.style.top = top + "px";
-  const b = document.querySelector(".fiab-brand.fx"), r = el.getBoundingClientRect();  // the ECMWF / DestinE badge
+  const b = document.querySelector(".site-brand.fx"), r = el.getBoundingClientRect();  // the site badge, if any
   if (b) { const q = b.getBoundingClientRect(); if (q.width && r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top) el.style.top = (q.bottom + 8) + "px"; }
 }
 addEventListener("resize", placeClock);
@@ -1907,7 +1894,7 @@ function updateLabels(now) {
   }
   if (check) {  // declutter: a label that overlaps one placed before it (higher in the town list) is hidden
     const put = [];  // the panels, the map time and the badge count as taken
-    for (const s of ["#clock", "#intro", "#time", "#ftb", "#ctrl", ".fiab-brand"]) {
+    for (const s of ["#clock", "#intro", "#time", "#ftb", "#ctrl", ".site-brand"]) {
       const e = document.querySelector(s); if (!e || e.hidden) continue;
       const r = e.getBoundingClientRect(); if (r.width && getComputedStyle(e).display !== "none") put.push([r.left, r.top, r.right, r.bottom]);
     }
@@ -2050,7 +2037,7 @@ function composeFrame() {
   // above and the model line wraps at word boundaries
   g.font = `${Math.round(12 * u)}px system-ui,sans-serif`;
   const left = model.kind === "analysis" ? model.name : `${model.name}, start ${FMTUTC(startMs())}`;
-  const right = `${M.title} · Anemoi · ECMWF`, room = W - 2 * pad, lh = 16 * u;
+  const right = `${M.title} · PMAP + IFS physics · ECMWF`, room = W - 2 * pad, lh = 16 * u;
   const wrap = txt => {
     const out = []; let cur = "";
     for (const w of txt.split(" ")) { const t2 = cur ? cur + " " + w : w; if (cur && g.measureText(t2).width > room) { out.push(cur); cur = w; } else cur = t2; }
@@ -2318,6 +2305,6 @@ async function main() {
     camera.position.copy(c).add(new THREE.Vector3(Math.sin(az * r) * Math.cos(tilt * r), Math.sin(tilt * r), Math.cos(az * r) * Math.cos(tilt * r)).multiplyScalar(dist));
     controls.update();
   };
-  window.PMAP3D = window.FIAB3D = { setHour, loadRegion, sceneOf, terrainAt, exag, camera, controls, lookAt, get hour() { return hour; }, get terrain() { return terrainMesh; } }; // for scripted views and tests
+  window.PMAP3D = { setHour, loadRegion, sceneOf, terrainAt, exag, camera, controls, lookAt, get hour() { return hour; }, get terrain() { return terrainMesh; } }; // for scripted views and tests
 }
 main();

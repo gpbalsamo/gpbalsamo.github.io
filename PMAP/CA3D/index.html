@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>California CO2 in 3D · PMAP · FIAB</title>
+<title>California CO2 in 3D · PMAP</title>
 <meta name="theme-color" content="#0d1820">
 <style>
 :root{color-scheme:dark;--ink:#e9eef2;--ink2:#a9b8c3;--ink3:#7f909c;--acc:#f0b44c;--card:#101d27e6;--line:#ffffff1f;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#0d1820}
@@ -82,8 +82,8 @@ body.sheet #ctrl{display:block}
 #mg{left:8px;width:calc(100vw - 16px);bottom:calc(env(safe-area-inset-bottom,0px) + 150px);max-height:50vh;min-width:0;resize:none}
 #ftb{left:8px;right:8px;transform:none;justify-content:space-between;gap:4px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
 #ftb button,#ftb select{white-space:nowrap;padding:8px 7px;font-size:14px}#fRec{display:none}
-.fiab-brand.p-tc{top:calc(env(safe-area-inset-top,0px) + 8px)!important;gap:8px!important;padding:4px 8px!important}
-.fiab-brand .e{height:14px!important}.fiab-brand .f{height:15px!important}.fiab-brand .d{height:8px!important}
+.site-brand.p-tc{top:calc(env(safe-area-inset-top,0px) + 8px)!important;gap:8px!important;padding:4px 8px!important}
+.site-brand .e{height:14px!important}.site-brand .f{height:15px!important}.site-brand .d{height:8px!important}
 }
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
@@ -92,7 +92,7 @@ body.sheet #ctrl{display:block}
 <div id="scene" aria-label="Interactive 3D view of California with the forecast CO2 near the surface and in the column"></div>
 
 <header id="intro" class="card">
-  <div class="kicker">PMAP 3 km · IFS physics · ecLand · CAMS</div>
+  <div class="kicker">PMAP 3 km + IFS physics · ecLand · CAMS</div>
   <h1>CO2 over California</h1>
   <div class="hb"><button id="aboutBtn" aria-expanded="false">About</button><button id="cleanBtn" title="Only the map, the time and the play buttons">Clean view</button></div>
   <p class="long">The forecast CO2 over the terrain of California, minute by minute: city plumes from the fossil emissions, the night-time build-up of respiration in the valleys and the daytime uptake by the vegetation, as anomalies from the domain mean.</p>
@@ -101,10 +101,10 @@ body.sheet #ctrl{display:block}
   <p></p>
   <details>
     <summary>About, data and limitations</summary>
-<p><b>Model.</b> PMAP, ECMWF's non-hydrostatic limited-area model (Python, GT4Py), over California at 3 km (361 × 361 columns, 61 levels to 25 km), coupled both ways to the IFS column physics of pmap-ifs (convection, turbulence, cloud, ecLand) with ecRad. CO2 is PMAP's tracer: initial and lateral boundary values from the CAMS greenhouse-gas forecast; land exchange from ecLand (Farquhar photosynthesis, respiration) coupled to the lowest-level CO2; fossil emissions from CAMS-GLOB-ANT v5.3 (2023, November) with the IFS diurnal and weekly cycles and release heights. Start 17 November 2026 00 UTC, 24 h.</p>
+<p><b>Model.</b> PMAP, ECMWF's non-hydrostatic limited-area model (Python, GT4Py), over California at 3 km (361 × 361 columns, 61 levels to 25 km), coupled both ways to the IFS column physics of pmap-ifs (convection, turbulence, cloud, ecLand) with ecRad. CO2 is PMAP's tracer: initial and lateral boundary values from the CAMS greenhouse-gas forecast; land exchange from ecLand (Farquhar photosynthesis, respiration) coupled to the lowest-level CO2; fossil emissions from CAMS-GLOB-ANT v5.3 (2023, the month of the forecast) with the IFS diurnal and weekly cycles and release heights. Each forecast runs 24 h from 00 UTC. The weather of the 23 December 2026 forecast (initial and boundary values) comes from the IFS, that of the 17 November 2026 forecast from the GFS.</p>
 <p><b>Colours</b> are anomalies from the domain mean of the displayed time, as in NASA's GEOS CO2 visualisations: near the surface (PMAP's lowest level, 10 m above the ground) or the column mean (XCO2, mass-weighted from the ground to 25 km; satellites see this one). Red: more CO2 than the domain average, blue: less. The colour range is set under Settings.</p>
 <p><b>Time.</b> Frames are the model state every few minutes (each physics call, or every hour for the first runs), interpolated linearly in time, so playback is continuous: at 1× one second is half an hour, one frame of a 30 frames/s video one model minute.</p>
-<p><b>Terrain, buildings and places</b> are those of the FIAB California 3D viewer: IFS TCo7999 orography, the Copernicus GLO-90 close-up terrain, NAIP aerial photos, OpenStreetMap buildings (San Francisco, Los Angeles) and coast. The CO2 fields are taken from PMAP's rotated grid to that viewer's 2.5 km Lambert grid (bilinear); the wind trails are PMAP's lowest-level wind.</p>
+<p><b>Terrain, buildings and places:</b> IFS TCo7999 orography, the Copernicus GLO-90 close-up terrain, NAIP aerial photos, OpenStreetMap buildings (San Francisco, Los Angeles) and coast. The CO2 fields are taken from PMAP's rotated grid to a 2.5 km Lambert grid (bilinear); the wind trails are PMAP's lowest-level wind.</p>
 <p>Contains modified Copernicus Atmosphere Monitoring Service information and ECMWF data. Copernicus DEM GLO-90 © DLR e.V. and © Airbus; © OpenStreetMap contributors. Rendering with <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT). Research demonstration, not a product.</p>
   </details>
 </header>
@@ -214,6 +214,6 @@ body.sheet #ctrl{display:block}
   <select id="fSpeed" title="Playback speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
   <button id="fNow">Now</button><button id="fRec" title="Record">●</button><button id="fHide">☰ Controls</button></div>
 
-<script type="module" src="pmap3d.js?v=202612221800"></script>
+<script type="module" src="pmap3d.js?v=202612241047"></script>
 </body>
 </html>
