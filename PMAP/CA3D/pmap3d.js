@@ -1519,6 +1519,7 @@ function status(t) { const e = $("status"); e.textContent = t; e.style.display =
 function placeStatus() {  // phones: below the title bar and the map time, not behind them
   const e = $("status"), i = $("intro").getBoundingClientRect(), k = $("clock").getBoundingClientRect(), narrow = matchMedia("(max-width:760px)").matches;
   e.style.top = narrow ? Math.max(i.height && !$("intro").classList.contains("open") ? i.bottom : 0, k.height ? k.bottom : 0) + 8 + "px" : "";
+  const r = e.getBoundingClientRect(); if (!narrow && r.width && k.width && r.right > k.left && r.left < k.right && r.top < k.bottom) e.style.top = k.bottom + 8 + "px";  // small windows: not under the clock
 }
 
 // ---------- inspect, marker and meteogram ----------

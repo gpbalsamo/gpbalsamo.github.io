@@ -75,7 +75,7 @@ body.bare #time{display:none}body.bare #ftb{display:flex}body.bare #mg{display:n
 #ctrl{display:none;left:8px;right:8px;width:auto;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);max-height:calc(100dvh - 330px);z-index:4}
 body.sheet #ctrl{display:block}
 #time{left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px}
-#time #hour{order:1;margin:4px 0 0}#time .row{order:2;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#time .row:has(#tourCity:not([hidden])){grid-template-columns:repeat(5,1fr)}#time.tour2 .row:has(#tourCity:not([hidden])){grid-template-columns:repeat(6,1fr)}#time.tour2 #setBtn{grid-column:span 3}
+#time #hour{order:1;margin:4px 0 0}#time .row{order:2;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#time.tour2 .row{grid-template-columns:repeat(4,minmax(0,1fr))}#time.tour2 .row:has(#oco2:not([hidden])) #setBtn{grid-column:span 1}
 #time .row button,#time .row select{width:100%;padding:9px 4px;font-size:14px;white-space:nowrap}#time .row:has(#tourCity:not([hidden])) :is(button,select){padding:9px 2px;font-size:13px}
 #when,#lead,#ends,#hide{display:none}#setBtn{display:block;grid-column:span 2}
 #info,#compass{display:none}#status{width:max-content;max-width:calc(100vw - 16px);box-sizing:border-box;z-index:3}
@@ -218,6 +218,6 @@ body.sheet #ctrl{display:block}
   <select id="fSpeed" title="Playback speed"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select>
   <button id="fNow">Now</button><button id="fRec" title="Record">●</button><button id="fHide">☰ Controls</button></div>
 
-<script type="module" src="pmap3d.js?v=202612271740"></script>
+<script type="module" src="pmap3d.js?v=202612271748"></script>
 </body>
 </html>
