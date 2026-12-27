@@ -101,7 +101,7 @@ body.sheet #ctrl{display:block}
   <p></p>
   <details>
     <summary>About, data and limitations</summary>
-<p><b>Model.</b> PMAP, ECMWF's non-hydrostatic limited-area model (Python, GT4Py), over California at 3 km (361 × 361 columns, 61 levels to 25 km), coupled both ways to the IFS column physics of pmap-ifs (convection, turbulence, cloud, ecLand) with ecRad. CO2 is PMAP's tracer: initial and lateral boundary values from the CAMS greenhouse-gas forecast; land exchange from ecLand (Farquhar photosynthesis, respiration) coupled to the lowest-level CO2; fossil emissions from CAMS-GLOB-ANT v5.3 (2023, the month of the forecast) with the IFS diurnal and weekly cycles and release heights. Each forecast runs 24 h from 00 UTC. The weather of the 23 November and 23 December 2026 forecasts (initial and boundary values) comes from the IFS, that of the 17 November 2026 forecast from the GFS.</p>
+<p><b>Model.</b> PMAP, ECMWF's non-hydrostatic limited-area model (Python, GT4Py), over California at 3 km (361 × 361 columns, 61 levels to 25 km), coupled both ways to the IFS column physics of pmap-ifs (convection, turbulence, cloud, ecLand) with ecRad. CO2 is PMAP's tracer: initial and lateral boundary values from the CAMS greenhouse-gas forecast; land exchange from ecLand (Farquhar photosynthesis, respiration) coupled to the lowest-level CO2; fossil emissions from CAMS-GLOB-ANT v5.3 (2023, the month of the forecast) with the IFS diurnal cycles and release heights (no weekly cycle). Each forecast runs 24 h from 00 UTC. The weather of the 23 November, 23 December and 26 December 2026 forecasts (initial and boundary values) comes from the IFS, that of the 17 November 2026 forecast from the GFS.</p>
 <p><b>Colours</b> are anomalies from the domain mean of the displayed time, as in NASA's GEOS CO2 visualisations: near the surface (PMAP's lowest level, 10 m above the ground) or the column mean (XCO2, mass-weighted from the ground to 25 km; both per dry air; satellites see this one). Red: more CO2 than the domain average, blue: less. The colour range is set under Settings.</p>
 <p><b>🛰️ CO2M</b> shows the column CO2 at about the time the Copernicus CO2M satellites will pass (equator crossing at 11:30 local solar time, about noon over California), with the areas where the forecast cloud cover exceeds 5 % masked in white. One pass sees a strip about 250 km wide: choose one centred on San Francisco or Los Angeles, or the whole domain. These are example tracks, since the satellites have not flown yet. It is an illustration, not simulated satellite data: measurement noise, sun-glint limits over the sea and the instrument's vertical sensitivity are left out.</p>
 <p><b>🛰️ OCO-2</b> (23 November 2026 forecast) shows real measurements: on that day NASA's OCO-2 satellite pointed at Los Angeles and scanned an area of about 20 by 30 km. Its good-quality column CO2 values are averaged to PMAP's 3 km cells, with at least 8 in each, and drawn over the forecast of the same minute. In this view the colours show the difference from the mean of the measured cells, for the satellite and the forecast separately; the legend gives both means. The forecast did not use these measurements. Data: OCO-2 L2 bias-corrected XCO2, NASA/JPL and GES DISC.</p>
@@ -113,7 +113,7 @@ body.sheet #ctrl{display:block}
 
 <aside id="ctrl" class="card">
   <label class="l" for="model">Model</label><select id="model"></select>
-  <label class="l" for="run">Forecast start</label><select id="run"></select>
+  <label class="l" for="run">Forecast start</label><select id="run"></select><div id="runNote" hidden style="font-size:11px;line-height:1.35;color:var(--ink3);margin:4px 0 6px"></div>
   <label class="l" for="view">Explore</label>
   <select id="view"></select>
   <label class="l" for="exag">Terrain height <b id="exagV">1×</b></label><input id="exag" type="range" min="1" max="20" step="0.5" value="1">
@@ -218,6 +218,6 @@ body.sheet #ctrl{display:block}
   <select id="fSpeed" title="Playback speed"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select>
   <button id="fNow">Now</button><button id="fRec" title="Record">●</button><button id="fHide">☰ Controls</button></div>
 
-<script type="module" src="pmap3d.js?v=202612242349"></script>
+<script type="module" src="pmap3d.js?v=202612270126"></script>
 </body>
 </html>

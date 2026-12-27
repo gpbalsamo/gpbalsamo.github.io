@@ -1480,6 +1480,7 @@ async function selectRun() {
   model = M.models.find((m) => m.id === $("model").value);
   run = model.runs.find((r) => r.key === $("run").value) || model.runs[0];
   satOff(); ocoOff(); $("co2m").hidden = !run.sat; $("oco2").hidden = !run.oco;
+  runNote();
   const head = issued();
   status(head + "Loading…");
   try {
@@ -1504,6 +1505,7 @@ async function selectRun() {
   } catch (e) { status("Could not load the data: " + e.message); }
 }
 
+function runNote() { $("runNote").textContent = run.note || ""; $("runNote").hidden = !run.note; }  // a remark on the chosen forecast (meta.json)
 const startMs = () => (run.t0 - 3600 * (run.off || 0)) * 1000;
 // "Forecast for the next 3 days issued on <start, local time> (<UTC>)", shown while a forecast run loads
 function issued() {
