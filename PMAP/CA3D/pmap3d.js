@@ -1482,7 +1482,8 @@ async function selectRun() {
   satOff(); ocoOff(); $("co2m").hidden = !run.sat; $("oco2").hidden = !run.oco;
   runNote();
   const head = issued();
-  status(head + "Loading…");
+  const mine = run, say = (t) => { if (run === mine) status(t); };  // a run chosen before must not write over this one's message
+  say(head + "Loading…");
   try {
     let first = true;
     const show = (r) => {  // called as frames arrive (from the start) and once all are in
@@ -1498,23 +1499,27 @@ async function selectRun() {
       hour = Math.min(hour, HMAX);
       showHour();
     };
-    RUNLOAD = loadRun(model, run, (d, n) => status(d < n ? `${head}Loading ${Math.round(100 * d / n)} % (playable while it loads)` : ""), show);
+    RUNLOAD = loadRun(model, run, (d, n) => say(d < n ? `${head}Loading ${Math.round(100 * d / n)} % (playable while it loads)` : ""), show);
     const r = await RUNLOAD;
-    status("");
+    say("");
     show(r);
-  } catch (e) { status("Could not load the data: " + e.message); }
+  } catch (e) { say("Could not load the data: " + e.message); }
 }
 
 function runNote() { $("runNote").textContent = run.note || ""; $("runNote").hidden = !run.note; }  // a remark on the chosen forecast (meta.json)
 const startMs = () => (run.t0 - 3600 * (run.off || 0)) * 1000;
 // "Forecast for the next 3 days issued on <start, local time> (<UTC>)", shown while a forecast run loads
 function issued() {
-  if (model.kind === "analysis") return "";
+  if (model.kind === "analysis" || matchMedia("(max-width:760px)").matches) return "";  // phones: one short line, the date is above it
   const h = Math.round((run.nt - 1) * run.step + (run.off || 0)), t = startMs(); // rounded: 4-min frames end at +23.93 h
   const span = h % 24 ? `${h} hours` : h === 24 ? "day" : `${h / 24} days`;
   return `Forecast for the next ${span} issued on ${FMT.format(new Date(t))} ${zoneName(t)} (${FMTUTC(t)})\n`;
 }
-function status(t) { const e = $("status"); e.textContent = t; e.style.display = t ? "block" : "none"; e.style.whiteSpace = "pre-line"; e.style.textAlign = "center"; }
+function status(t) { const e = $("status"); e.textContent = t; e.style.display = t ? "block" : "none"; e.style.whiteSpace = "pre-line"; e.style.textAlign = "center"; placeStatus(); }
+function placeStatus() {  // phones: below the title bar and the map time, not behind them
+  const e = $("status"), i = $("intro").getBoundingClientRect(), k = $("clock").getBoundingClientRect(), narrow = matchMedia("(max-width:760px)").matches;
+  e.style.top = narrow ? Math.max(i.height && !$("intro").classList.contains("open") ? i.bottom : 0, k.height ? k.bottom : 0) + 8 + "px" : "";
+}
 
 // ---------- inspect, marker and meteogram ----------
 let selected = null, marker = null;
@@ -1649,6 +1654,7 @@ renderer.domElement.addEventListener("dblclick", (e) => { const p = pick(e); if 
 // ---------- regions and camera ----------
 let fly = null;
 function flyTo(target, dist, dir, dur) {
+  homeView = false;
   const d = dir || camera.position.clone().sub(controls.target).normalize();
   fly = { t: 0, dur: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.01 : (dur || 1.1), p0: camera.position.clone(), q0: controls.target.clone(), q1: target, p1: target.clone().add(d.multiplyScalar(dist)) };
 }
@@ -1675,6 +1681,7 @@ function placeClock() {  // left of the control panel when it is at the top righ
   el.style.right = right + "px"; el.style.top = top + "px";
   const b = document.querySelector(".site-brand.fx"), r = el.getBoundingClientRect();  // the site badge, if any
   if (b) { const q = b.getBoundingClientRect(); if (q.width && r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top) el.style.top = (q.bottom + 8) + "px"; }
+  placeStatus();
 }
 addEventListener("resize", placeClock);
 function orbitReadouts() {
@@ -1693,6 +1700,7 @@ function orbitEye(o) {
   return new THREE.Vector3(x, Math.max(y, (Number.isFinite(g) ? g / 1000 : 0) * e + 0.3 * e), z);
 }
 function startOrbit(x, z, name, zoom) {
+  homeView = false;
   const g = terrainAt(x, z), ground = Number.isFinite(g) ? Math.max(0, g) / 1000 : 0, e = exag();
   const c = new THREE.Vector3(x, ground * e, z), v = camera.position.clone().sub(c);
   orbit = { c, ground, a: Math.atan2(v.x, v.z), pending: true, on: false, name };
@@ -1801,27 +1809,21 @@ async function tourAll() {
   fly = { t: 0, dur: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.01 : 6, p0: camera.position.clone(), q0: controls.target.clone(), q1: tgt, p1: tgt.clone().add(dir.multiplyScalar(dist)), zoom: true };
 }
 function stopOrbit() { if (orbit) { orbit.on = false; orbit.pending = false; $("orbStop").textContent = "Resume orbit"; } }
-function portraitView() {  // land principal axis -> {tgt, dir, dist}, or null (landscape screen, little land)
-  if (camera.aspect >= 0.9 || !landT) return null;
-  const nx = REG.nx, ny = REG.ny, st = Math.max(1, Math.floor(Math.sqrt(nx * ny / 40000))), P = [];
-  for (let j = 0; j < ny; j += st) for (let i = 0; i < nx; i += st)
-    if (landT[j * nx + i]) P.push([xOfI(REG.i0 + i / (nx - 1) * (REG.i1 - REG.i0)), zOfJ(REG.j0 + j / (ny - 1) * (REG.j1 - REG.j0))]);
-  if (P.length < 0.03 * (nx / st) * (ny / st)) return null;
-  let mx = 0, mz = 0; for (const p of P) { mx += p[0]; mz += p[1]; } mx /= P.length; mz /= P.length;
-  let a = 0, b = 0, c = 0; for (const p of P) { const x = p[0] - mx, z = p[1] - mz; a += x * x; b += x * z; c += z * z; }
-  const th = 0.5 * Math.atan2(2 * b, a - c);
-  let u = [Math.cos(th), Math.sin(th)]; if (u[1] < 0) u = [-u[0], -u[1]];  // long axis; camera on its southern (+z) end
-  if (Math.atan2(Math.abs(u[0]), u[1]) > 50 * Math.PI / 180) return null;  // turn only near-north-south land (keep north up for wide land)
-  const v = [-u[1], u[0]], q = (k) => { const s = P.map((p) => (p[0] - mx) * k[0] + (p[1] - mz) * k[1]).sort((x, y) => x - y);
-    return [s[Math.floor(0.01 * s.length)], s[Math.floor(0.99 * s.length)]]; };
-  const [u0, u1] = q(u), [v0, v1] = q(v), cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, el = 0.78, t = Math.tan(21 * Math.PI / 180);
-  const tgt = new THREE.Vector3(mx + u[0] * cu + v[0] * cv, 0, mz + u[1] * cu + v[1] * cv);
-  // the land fits between the top bar (with the map time below it, ~70 px) and the time bar, not the whole screen
-  const top = document.body.classList.contains("bare") ? 0 : $("intro").getBoundingClientRect().bottom + 70;
-  const tb = $("time").getBoundingClientRect(), bot = tb.height && !document.body.classList.contains("bare") ? tb.top : innerHeight - 70;
-  const free = Math.max(0.45, Math.min(1, (bot - top) / innerHeight));
-  const dist = 1.08 * Math.max((v1 - v0) / (2 * t * camera.aspect), (u1 - u0) * el / (2 * t) / free);
-  const dir = new THREE.Vector3(u[0] * 0.62, el, u[1] * 0.62).normalize();
+function portraitView() {  // the whole region, north up, centred between the top bar and the time bar -> {tgt, dir, dist}; null on a landscape screen
+  if (camera.aspect >= 0.9) return null;
+  const bare = document.body.classList.contains("bare"), tb = $("time").getBoundingClientRect(), k = $("clock").getBoundingClientRect();
+  const top = bare ? 60 : Math.max($("intro").getBoundingClientRect().bottom + 60, k.bottom), bot = tb.height && !bare ? tb.top : innerHeight - 70;
+  const W = 2 * 1.04, H = 2 * Math.max(0.3, (bot - top) / innerHeight) * 0.95, cy = 1 - (top + bot) / innerHeight;  // in screen units, -1 to 1; the empty border may pass the sides a little
+  const dir = new THREE.Vector3(0, 0.78, 0.62).normalize(), t = Math.tan(camera.fov / 2 * Math.PI / 180), cam = camera.clone(), p = new THREE.Vector3();
+  const xs = [xOfI(REG.i0), xOfI(REG.i1)], zs = [zOfJ(REG.j0), zOfJ(REG.j1)], tgt = new THREE.Vector3((xs[0] + xs[1]) / 2, 0, (zs[0] + zs[1]) / 2);
+  let dist = Math.max(regW(), regH());
+  for (let n = 0; n < 40; n++) {  // perspective: approach the distance and the centre step by step
+    cam.position.copy(tgt).addScaledVector(dir, dist); cam.lookAt(tgt); cam.updateMatrixWorld();
+    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    for (const x of xs) for (const z of zs) { p.set(x, 0, z).project(cam); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    tgt.x += (x0 + x1) / 2 * dist * t * camera.aspect; tgt.z += 0.7 * (cy - (y0 + y1) / 2) * dist * t / dir.y;
+    dist *= Math.max((x1 - x0) / W, (y1 - y0) / H) ** 0.7;
+  }
   return { tgt, dir, dist };
 }
 function regionView() {
@@ -1832,10 +1834,13 @@ function regionView() {
   const pv = portraitView(); if (pv) ({ tgt, dir, dist } = pv);
   return { tgt, dir, dist };
 }
+let homeView = false;  // the camera is where resetView put it: placed again when the screen changes (a phone's browser bars come and go)
+controls.addEventListener("start", () => { homeView = false; });
 function resetView(instant) {
   const { tgt, dir, dist } = regionView();
   if (instant) { controls.target.copy(tgt); camera.position.copy(tgt.clone().add(dir.multiplyScalar(dist))); controls.update(); }
   else flyTo(tgt, dist, dir);
+  homeView = true;
 }
 async function loadRegion(id, instant) {
   const reg = M.terrain.regions.find((r) => r.id === id);
@@ -1996,7 +2001,7 @@ async function applyHash() {
     await selectRun();
   } else if (q.has("h")) setHour(Number(q.get("h")) || 0);
   const cam = (q.get("cam") || "").split(",").map(Number);
-  if (cam.length === 6 && cam.every(Number.isFinite)) { camera.position.set(cam[0], cam[1], cam[2]); controls.target.set(cam[3], cam[4], cam[5]); controls.update(); }
+  if (cam.length === 6 && cam.every(Number.isFinite)) { camera.position.set(cam[0], cam[1], cam[2]); controls.target.set(cam[3], cam[4], cam[5]); controls.update(); homeView = false; }
   const pt = (q.get("p") || "").split(",").map(Number);
   if (pt.length === 2 && pt.every(Number.isFinite)) { const [x, z] = sceneOf(pt[0], pt[1]); select(x, z); }
   if (q.get("bare") === "1") toggleBare(true);
@@ -2267,6 +2272,7 @@ function onResize() {
   renderer.setSize(innerWidth, innerHeight);
   resizeCloudRT();
   if (ribbons) ribbons.material.uniforms.uRes.value.set(innerWidth, innerHeight);
+  if (homeView && REG && camera.aspect < 0.9 && !fly && !orbit) resetView(true);
 }
 addEventListener("resize", onResize);
 addEventListener("orientationchange", () => setTimeout(onResize, 250)); // iOS reports the new size a little later
