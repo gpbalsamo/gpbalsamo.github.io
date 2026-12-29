@@ -20,7 +20,16 @@ const OPAC = { 0: 0.85, 1: 0.85, 2: 0.7 };
 // CO2 anomaly ranges of the colour scale (ppmv, +- the value at the ends); MEAN: domain means of the displayed time
 let SAT = null;  // the CO2M overpass view: {h, cld, clear, m: cloud cover 0..255 per cell, sw: the strip or null}, or null
 let OCO = null;  // the OCO-2 view: run.oco {h, from, to, cells: [[lat, lon, ppmv]]} + {mesh, pts, shift}, or null
-const AN = { co2: 20, xc: 1 }, MEAN = { co2: NaN, xc: NaN };
+// the gas shown: its fields at the lowest level (s) and in the column (x), decimals, colour ranges (+-, the second list for the column; def: defaults)
+const GASES = {
+  co2: { s: "co2", x: "xc", name: "CO2", unit: "ppmv", d: [1, 2], an: [[5, 10, 20, 40], [0.5, 1, 2, 4]], def: [20, 1] },
+  ch4: { s: "ch4", x: "xch4", name: "CH4", long: "methane", unit: "ppbv", d: [0, 1], an: [[50, 100, 200, 500], [10, 20, 40, 80]], def: [100, 20] },
+  co: { s: "co", x: "xco", name: "CO", long: "carbon monoxide", unit: "ppbv", d: [0, 1], an: [[25, 50, 100, 200], [5, 10, 20, 40]], def: [50, 10] },
+  nox: { s: "nox", x: "xnox", name: "NOx", long: "nitrogen oxides, NO + NO2", unit: "ppbv", d: [1, 2], an: [[5, 10, 20, 50], [0.25, 0.5, 1, 2]], def: [10, 0.5] },
+};
+let GAS = "co2", GQ = GASES.co2, gasJob = 0;
+const RANGE = Object.fromEntries(Object.entries(GASES).map(([g, q]) => [g, [...q.def]]));  // the range chosen for each gas
+const AN = { co2: 20, xc: 1 }, MEAN = { co2: NaN, xc: NaN };  // of the gas shown
 let co2F = null, xcF = null;
 const isRh = (f) => /^[rhwc]\d+$/.test(f); // humidity, height, condensate or cloud fraction of a pressure level, on every RSUB-th cell
 
@@ -1413,7 +1422,7 @@ function showHour() {
   if (!R) return;
   const S = R.S, nt = R.nt, h = hour;
   const k = Math.max(0, Math.min(Math.floor(h / S + 1e-6), nt - 2)), w = Math.min(1, Math.max(0, h / S - k));
-  const u = R.fields.u, v = R.fields.v, co = R.fields.co2, xc = R.fields.xc, Du = DEC.u, Dv = DEC.v, Dc = DEC.co2, Dx = DEC.xc;
+  const u = R.fields.u, v = R.fields.v, co = R.fields[GQ.s], xc = R.fields[GQ.x], Du = DEC.u, Dv = DEC.v, Dc = DEC[GQ.s], Dx = DEC[GQ.x];
   uField = uField && uField.length === N ? uField : new Float32Array(N);
   vField = vField && vField.length === N ? vField : new Float32Array(N);
   co2F = co2F && co2F.length === N ? co2F : new Float32Array(N);
@@ -1448,7 +1457,7 @@ function showHour() {
   setClock(t, h + (run.off || 0));
   ocoColours();
   $("lead").textContent = OCO ? `OCO-2 pass, ${OCO.from}–${OCO.to} UTC · squares: measured, map: ${model.name}` : SAT ? `CO2M overpass, about noon · ${SAT.sw ? `${Math.round(100 * SAT.sw.seen)} % of the domain measured in this pass` : `${Math.round(100 * SAT.clear)} % of the domain cloud-free`}` : `${leadText(h + (run.off || 0))} · ${model.name}`;
-  $("legMean").textContent = `domain mean ${MEAN.co2.toFixed(1)} ppmv near the surface, ${MEAN.xc.toFixed(2)} ppmv column`;
+  $("legMean").textContent = `domain mean ${MEAN.co2.toFixed(GQ.d[0])} ${GQ.unit} near the surface, ${MEAN.xc.toFixed(GQ.d[1])} ${GQ.unit} column`;
   $("hour").value = h;
   $("prev").disabled = h <= 0;
   $("next").disabled = h >= HMAX;
@@ -1480,6 +1489,9 @@ async function selectRun() {
   model = M.models.find((m) => m.id === $("model").value);
   run = model.runs.find((r) => r.key === $("run").value) || model.runs[0];
   satOff(); ocoOff(); $("co2m").hidden = !run.sat; $("oco2").hidden = !run.oco;
+  const want = GAS; gasNow("co2"); gasJob++;  // CO2 while the run loads, then the gas shown before, when this run has it
+  const has4 = (run.gases || []).length > 1; $("gasRow").hidden = !has4;
+  for (const b of $("gases").children) b.hidden = !(run.gases || ["co2"]).includes(b.dataset.g);
   runNote();
   const head = issued();
   const mine = run, say = (t) => { if (run === mine) status(t); };  // a run chosen before must not write over this one's message
@@ -1503,7 +1515,53 @@ async function selectRun() {
     const r = await RUNLOAD;
     say("");
     show(r);
+    if (run === mine && want !== "co2" && has4 && GAS === "co2") await setGas(want);
   } catch (e) { say("Could not load the data: " + e.message); }
+}
+
+// ---------- the gas shown: CO2 comes with the run, the others when they are first chosen ----------
+function gasNow(g) {
+  GAS = g; GQ = GASES[g]; [AN.co2, AN.xc] = RANGE[g];
+  const sup = (id, k) => { $(id).replaceChildren(...GQ.an[k].map((v) => new Option(`± ${v} ${GQ.unit}`, v))); $(id).value = String(RANGE[g][k]); };
+  sup("anCo2", 0); sup("anXc", 1);
+  $("tCo2").textContent = `${GQ.name} near the surface`; $("tXc").textContent = `Column ${GQ.name} (X${GQ.name})`;
+  for (const e of document.querySelectorAll(".gunit")) e.textContent = GQ.unit;
+  for (const e of document.querySelectorAll(".gname")) e.textContent = GQ.name;
+  $("c2lo").textContent = $("xclo").textContent = "−"; $("c2lo").textContent += AN.co2; $("c2hi").textContent = "+" + AN.co2; $("xclo").textContent += AN.xc; $("xchi").textContent = "+" + AN.xc;
+  for (const b of $("gases").children) b.classList.toggle("on", b.dataset.g === g);
+  const m = $("modes").children; if (m.length) { m[0].textContent = MODES[0].replace("CO2", GQ.name); m[1].textContent = MODES[1].replace("CO2", GQ.name); }
+}
+async function setGas(g) {
+  if (!GASES[g] || !run || !(run.gases || ["co2"]).includes(g)) return;
+  const job = ++gasJob, r = R, rn = run, q = GASES[g];
+  if (g === GAS) { status(""); return; }
+  if (g !== "co2") {
+    satOff(); ocoOff();
+    if (!r) return;
+    try {
+      if (!r.fields[q.s] || !r.fields[q.x]) {
+        const f2 = [q.s, q.x], got = f2.map(() => new Uint8Array(rn.nt * N)), jobs = [];
+        for (let k = 0; k < rn.nt; k++) for (const i of [0, 1]) jobs.push([i, k]);
+        let next = 0, done = 0;
+        const worker = async () => {
+          while (next < jobs.length && job === gasJob) {
+            const [i, k] = jobs[next++], im = await loadPixels(`${DATA}${model.id}/${rn.key}/${f2[i]}_${String(k).padStart(2, "0")}.webp`);
+            if (im.w * im.h !== N) throw Error(`${f2[i]}: ${im.w} x ${im.h} pixels, expected ${N}`);
+            for (let c = 0, o = k * N; c < N; c++) got[i][o + c] = im.rgba[4 * c];
+            done++; if (job === gasJob) status(`Loading ${q.name} ${Math.round(100 * done / jobs.length)} %`);
+          }
+        };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        if (job !== gasJob) return;
+        if (PHONE) for (const o in GASES) if (o !== "co2") { delete r.fields[GASES[o].s]; delete r.fields[GASES[o].x]; }  // memory: one extra gas at a time
+        r.fields[q.s] = got[0]; r.fields[q.x] = got[1];
+      }
+    } catch (e) { if (job === gasJob) status(""), toast(`${q.name}: ` + e.message); return; }
+    if (job !== gasJob || run !== rn) return;
+    for (const f of [q.s, q.x]) DEC[f] = C.decoder(rn.enc[f]);  // each run has its own ranges for these
+  }
+  status("");
+  gasNow(g); showHour();
 }
 
 function runNote() { $("runNote").textContent = run.note || ""; $("runNote").hidden = !run.note; }  // a remark on the chosen forecast (meta.json)
@@ -1560,11 +1618,11 @@ function updateInfo() {
   const [kmh, dir] = C.windOf(uField ? uField[c] : NaN, vField ? vField[c] : NaN);
   const z = terrainAt(selected.x, selected.z), sg = (v, d) => (v >= 0 ? "+" : "") + f1(v, d);
   $("info").innerHTML = `<b>${C.nearTown(TOWNS, lat, lon)}</b><br><span class="k">${llText(lat, lon)} · terrain ${Math.round(z)} m</span><br>`
-    + `CO2 near the surface <b>${f1(co)} ppmv</b> (${sg(co - MEAN.co2, 1)} on the domain)<br>`
-    + (SAT && SAT.sw && !inSwath(SAT.sw.v, selected.x, selected.z) ? "Column CO2: <b>outside this satellite pass</b><br>" : SAT && SAT.m[c] > SAT.cld * 255 ? `Column CO2: <b>hidden by cloud</b> (cover ${Math.round(SAT.m[c] / 2.55)} %)<br>` : `Column CO2 (XCO2) <b>${f1(x, 2)} ppmv</b> (${sg(x - MEAN.xc, 2)})<br>`)
+    + `${GQ.name} near the surface <b>${f1(co, GQ.d[0])} ${GQ.unit}</b> (${sg(co - MEAN.co2, GQ.d[0])} on the domain)<br>`
+    + (SAT && SAT.sw && !inSwath(SAT.sw.v, selected.x, selected.z) ? "Column CO2: <b>outside this satellite pass</b><br>" : SAT && SAT.m[c] > SAT.cld * 255 ? `Column CO2: <b>hidden by cloud</b> (cover ${Math.round(SAT.m[c] / 2.55)} %)<br>` : `Column ${GQ.name} (X${GQ.name}) <b>${f1(x, GQ.d[1])} ${GQ.unit}</b> (${sg(x - MEAN.xc, GQ.d[1])})<br>`)
     + ocoInfo()
     + `Wind <b>${C.compass16(dir)} ${Math.round(kmh)} km/h</b> (lowest model level)<br>`
-    + `<div class="row" style="margin-top:6px"><button id="openMg">CO2 here over time</button><button id="orbitHere">Orbit here</button></div>`;
+    + `<div class="row" style="margin-top:6px"><button id="openMg">${GQ.name} here over time</button><button id="orbitHere">Orbit here</button></div>`;
   $("openMg").onclick = () => { $("mg").hidden = false; drawMeteogram(); };
   $("orbitHere").onclick = () => startOrbit(selected.x, selected.z, C.nearTown(TOWNS, lat, lon));
 }
@@ -1575,15 +1633,15 @@ function drawMeteogram() { // CO2, XCO2 and wind at the selected cell, at every 
   const { c, lat, lon } = selected, nt = R.ready ?? R.nt, S = R.S, t0 = run.t0 * 1000;  // the frames loaded so far
   const val = (f, k) => (COVER && !COVER[c] ? NaN : DEC[f][R.fields[f][k * N + c]]);
   const s = { co2: [], xc: [], kmh: [] };
-  for (let k = 0; k < nt; k++) { s.co2.push(val("co2", k)); s.xc.push(val("xc", k)); s.kmh.push(C.windOf(val("u", k), val("v", k))[0]); }
+  for (let k = 0; k < nt; k++) { s.co2.push(val(GQ.s, k)); s.xc.push(val(GQ.x, k)); s.kmh.push(C.windOf(val("u", k), val("v", k))[0]); }
   const z = terrainAt(selected.x, selected.z);
   $("mgPlace").textContent = C.nearTown(TOWNS, lat, lon);
   $("mgSub").textContent = `${llText(lat, lon, 3)} · terrain ${Math.round(z)} m · ${model.name}, start ${FMTUTC(startMs())}`;
   $("mgNote").textContent = `Values of the model cell at every frame (${Math.round(S * 60)} min). Shading: sun below the horizon. Click a chart to choose the time.`;
   const X0 = 52, XW = 790, x = (h) => X0 + h / HMAX * XW;
   const panels = [
-    { title: "CO2 at the lowest model level (10 m) · ppmv", lines: [[s.co2, "#e4572e"]] },
-    { title: "Column-mean CO2 (XCO2) · ppmv", lines: [[s.xc, "#f0b44c"]] },
+    { title: `${GQ.name} at the lowest model level (10 m) · ${GQ.unit}`, lines: [[s.co2, "#e4572e"]] },
+    { title: `Column-mean ${GQ.name} (X${GQ.name}) · ${GQ.unit}`, lines: [[s.xc, "#f0b44c"]] },
     { title: "Wind at the lowest model level · km/h", lines: [[s.kmh, "#f2d16b"]], zero: true },
   ];
   let html = "";
@@ -1980,6 +2038,7 @@ function viewHash() {
   q.set("cam", [...camera.position.toArray(), ...controls.target.toArray()].map(r1).join(","));
   if (selected) q.set("p", `${selected.lat.toFixed(3)},${selected.lon.toFixed(3)}`);
   if (document.body.classList.contains("bare")) q.set("bare", 1);
+  if (GAS !== "co2") q.set("gas", GAS);
   if (SAT) q.set("sat", $("satPass").value);
   if (OCO) q.set("oco", 1);
   q.set("lay", MODE); q.set("iso", $("iso").checked ? 1 : 0); q.set("cl", $("clouds").checked ? 1 : 0); q.set("dn", $("night").checked ? 1 : 0);
@@ -2010,6 +2069,7 @@ async function applyHash() {
   if (q.has("iso")) { $("iso").checked = q.get("iso") === "1"; applyIso(); }
   if (q.has("cl")) { $("clouds").checked = q.get("cl") === "1"; showHour(); }
   if (q.has("dn")) { $("night").checked = q.get("dn") === "1"; showHour(); }
+  if (q.has("gas")) await setGas(q.get("gas"));
   if (q.has("sat")) { if ([...$("satPass").options].some((o) => o.value === q.get("sat"))) $("satPass").value = q.get("sat"); await satView(); }
   if (q.get("oco") === "1") await ocoView(cam.length === 6);
 }
@@ -2056,7 +2116,7 @@ async function satView() {
     if (run !== rn || im.w * im.h !== N) return;
     const m = new Uint8Array(N);
     for (let c = 0; c < N; c++) wxData[4 * c + 2] = m[c] = im.rgba[4 * c];
-    togglePlay(false); ocoOff(); setMode(1);
+    togglePlay(false); ocoOff(); if (GAS !== "co2") await setGas("co2"); setMode(1);
     SAT = { ...s, m };
     const u = terrainMesh.material.uniforms; u.uSat.value = 1; u.uSatC.value = s.cld;
     $("co2m").classList.add("on"); $("legSat").hidden = false;
@@ -2117,7 +2177,7 @@ async function ocoView(keepCam) {
     const rn = run, o = rn.oco;
     if (HMAX < o.h && RUNLOAD) { toast("Loading the forecast up to the satellite pass…"); while (run === rn && HMAX < o.h && R && (R.ready ?? R.nt) < R.nt) await sleep(0.2); }
     if (run !== rn) return;
-    togglePlay(false); satOff(); setMode(1); setHour(o.h);
+    togglePlay(false); satOff(); if (GAS !== "co2") await setGas("co2"); setMode(1); setHour(o.h);
     if (orbit && (orbit.on || orbit.pending)) stopOrbit();
     const pts = o.cells.map(([lat, lon]) => { const [x, z] = sceneOf(lat, lon), c = cellAt(x, z); return [x, z, c[0] * G.nx + c[1]]; });
     OCO = { ...o, pts }; $("oco2").classList.add("on"); $("legOco").hidden = false;
@@ -2361,7 +2421,7 @@ async function main() {
   for (const m of M.models) $("model").append(new Option(m.name, m.id));
   const fillRuns = () => {
     const md = M.models.find((m) => m.id === $("model").value), cur = $("run").value || M.defaultRun;
-    $("run").replaceChildren(...md.runs.map((r) => { const b = (r.t0 - 3600 * (r.off || 0)) * 1000; return new Option(md.kind === "analysis" ? r.label : FMTUTC(b) + " (" + DFMT.format(new Date(b)) + ")", r.key); }));
+    $("run").replaceChildren(...md.runs.map((r) => { const b = (r.t0 - 3600 * (r.off || 0)) * 1000; return new Option(md.kind === "analysis" ? r.label : FMTUTC(b) + " (" + DFMT.format(new Date(b)) + ")" + ((r.gases || []).length > 1 ? " · 4 gases" : ""), r.key); }));
     $("run").value = md.runs.some((r) => r.key === cur) ? cur : md.runs[0].key;
   };
   $("model").value = M.defaultModel || M.models[0].id;
@@ -2390,8 +2450,8 @@ async function main() {
   $("hour").oninput = () => setHour(Number($("hour").value));
   $("prev").onclick = () => setHour(hour - 1);
   $("next").onclick = () => setHour(hour + 1);
-  $("anCo2").onchange = () => { AN.co2 = Number($("anCo2").value); $("c2lo").textContent = "−" + AN.co2; $("c2hi").textContent = "+" + AN.co2; showHour(); };
-  $("anXc").onchange = () => { AN.xc = Number($("anXc").value); $("xclo").textContent = "−" + AN.xc; $("xchi").textContent = "+" + AN.xc; showHour(); };
+  $("anCo2").onchange = () => { AN.co2 = RANGE[GAS][0] = Number($("anCo2").value); $("c2lo").textContent = "−" + AN.co2; $("c2hi").textContent = "+" + AN.co2; showHour(); };
+  $("anXc").onchange = () => { AN.xc = RANGE[GAS][1] = Number($("anXc").value); $("xclo").textContent = "−" + AN.xc; $("xchi").textContent = "+" + AN.xc; showHour(); };
   $("peak").hidden = true;
   $("flyover").onclick = () => flyover();
   if ($("tourCity")) { if (!$("tourCity").onclick) $("tourCity").onclick = () => tourCity(); $("tourAll").onclick = tourAll; }
@@ -2402,6 +2462,9 @@ async function main() {
   $("q").oninput = searchPlaces;
   $("modes").innerHTML = MODES.map((t, k) => `<button data-m="${k}">${t}</button>`).join("");
   for (const b of $("modes").children) b.onclick = () => setMode(Number(b.dataset.m));
+  $("gases").innerHTML = Object.entries(GASES).map(([g, q]) => `<button data-g="${g}" style="flex:1 1 0;max-width:110px" title="${q.long || "carbon dioxide"}">${q.name}</button>`).join("");
+  for (const b of $("gases").children) b.onclick = () => setGas(b.dataset.g);
+  gasNow("co2");
   $("opac").oninput = () => { OPAC[MODE] = Number($("opac").value); setMode(MODE); };
   setMode(1);  // opens on the column CO2
   $("iso").onchange = applyIso; $("isoStep").onchange = applyIso;
