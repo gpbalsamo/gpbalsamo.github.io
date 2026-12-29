@@ -1,15 +1,17 @@
 // pmap3d.js: 3D CO2 viewer of the PMAP + IFS physics forecasts over California: terrain relief, close-up DEM, coast,
 // aerial photos and OpenStreetMap buildings; near-surface CO2 and the column mean (XCO2) as anomalies from the domain
 // mean of the moment, played continuously (frames every few minutes, interpolated linearly in time); wind trails at the
-// lowest model level, fly-to, orbits, a scripted fly-over, and video recording. Provenance of the code: README.md.
+// lowest model level, fly-to, orbits, a video of the gases one after the other, and video recording. Provenance of the code: README.md.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TextGeometry } from "three/addons/geometries/TextGeometry.js";
+import { FontLoader } from "three/addons/loaders/FontLoader.js";
 import * as C from "./core.js";
 
 const $ = (id) => document.getElementById(id);
 const DATA = "data/", DEMDIR = "../../ANEMOI/CA3D/dem/", BLDDIR = "../../ANEMOI/CA3D/bld/"; // dem/ beside data/
 let M, TOWNS, G, GR, N, CX, CZ, REG, terrainH, landT, COVER = null;
-let RUNLOAD = null;  // the loading run (a promise), awaited by the fly-over
+let RUNLOAD = null;  // the loading run (a promise), awaited by the video
 let model, run, R = null, hour = 0, playing = false, playTimer = null, HMAX = 72;
 const runCache = new Map(), terrCache = new Map();
 const DEC = {};
@@ -1531,39 +1533,44 @@ function gasNow(g) {
   for (const b of $("gases").children) b.classList.toggle("on", b.dataset.g === g);
   const m = $("modes").children; if (m.length) { m[0].textContent = MODES[0].replace("CO2", GQ.name); m[1].textContent = MODES[1].replace("CO2", GQ.name); }
 }
-async function setGas(g) {
-  if (!GASES[g] || !run || !(run.gases || ["co2"]).includes(g)) return;
-  const job = ++gasJob, r = R, rn = run, q = GASES[g];
-  if (g === GAS) { status(""); return; }
-  if (g !== "co2") {
-    satOff(); ocoOff();
-    if (!r) return;
-    try {
-      if (!r.fields[q.s] || !r.fields[q.x]) {
-        const f2 = [q.s, q.x], got = f2.map(() => new Uint8Array(rn.nt * N)), jobs = [];
-        for (let k = 0; k < rn.nt; k++) for (const i of [0, 1]) jobs.push([i, k]);
-        let next = 0, done = 0;
-        const worker = async () => {
-          while (next < jobs.length && job === gasJob) {
-            const [i, k] = jobs[next++], im = await loadPixels(`${DATA}${model.id}/${rn.key}/${f2[i]}_${String(k).padStart(2, "0")}.webp`);
-            if (im.w * im.h !== N) throw Error(`${f2[i]}: ${im.w} x ${im.h} pixels, expected ${N}`);
-            for (let c = 0, o = k * N; c < N; c++) got[i][o + c] = im.rgba[4 * c];
-            done++; if (job === gasJob) status(`Loading ${q.name} ${Math.round(100 * done / jobs.length)} %`);
-          }
-        };
-        await Promise.all([worker(), worker(), worker(), worker()]);
-        if (job !== gasJob) return;
-        if (PHONE) for (const o in GASES) if (o !== "co2") { delete r.fields[GASES[o].s]; delete r.fields[GASES[o].x]; }  // memory: one extra gas at a time
-        r.fields[q.s] = got[0]; r.fields[q.x] = got[1];
-      }
-    } catch (e) { if (job === gasJob) status(""), toast(`${q.name}: ` + e.message); return; }
-    if (job !== gasJob || run !== rn) return;
-    for (const f of [q.s, q.x]) DEC[f] = C.decoder(rn.enc[f]);  // each run has its own ranges for these
-  }
-  status("");
-  gasNow(g); showHour();
+async function loadGas(g, job) {  // the fields of a gas into the run -> true when they are there and job is still the current one
+  const r = R, rn = run, q = GASES[g];
+  if (g === "co2") return job === gasJob;
+  if (!r) return false;
+  try {
+    if (!r.fields[q.s] || !r.fields[q.x]) {
+      const f2 = [q.s, q.x], got = f2.map(() => new Uint8Array(rn.nt * N)), jobs = [];
+      for (let k = 0; k < rn.nt; k++) for (const i of [0, 1]) jobs.push([i, k]);
+      let next = 0, done = 0;
+      const worker = async () => {
+        while (next < jobs.length && job === gasJob) {
+          const [i, k] = jobs[next++], im = await loadPixels(`${DATA}${model.id}/${rn.key}/${f2[i]}_${String(k).padStart(2, "0")}.webp`);
+          if (im.w * im.h !== N) throw Error(`${f2[i]}: ${im.w} x ${im.h} pixels, expected ${N}`);
+          for (let c = 0, o = k * N; c < N; c++) got[i][o + c] = im.rgba[4 * c];
+          done++; if (job === gasJob) status(`Loading ${q.name} ${Math.round(100 * done / jobs.length)} %`);
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      if (job !== gasJob) return false;
+      if (PHONE) for (const o in GASES) if (o !== "co2" && o !== GAS) { delete r.fields[GASES[o].s]; delete r.fields[GASES[o].x]; }  // memory: only the gas shown and the new one
+      r.fields[q.s] = got[0]; r.fields[q.x] = got[1];
+    }
+  } catch (e) { if (job === gasJob) status(""), toast(`${q.name}: ` + e.message); return false; }
+  return job === gasJob && run === rn;
 }
-
+async function setGas(g) {
+  if (!GASES[g] || !run || !(run.gases || ["co2"]).includes(g)) return false;
+  const job = ++gasJob, q = GASES[g];
+  if (g === GAS) { status(""); return true; }
+  if (g !== "co2") { satOff(); ocoOff(); }
+  if (!await loadGas(g, job)) return false;
+  if (g !== "co2") for (const f of [q.s, q.x]) DEC[f] = C.decoder(run.enc[f]);  // each run has its own ranges for these
+  status("");
+  gasNow(g);
+  if (PHONE) for (const o in GASES) if (o !== "co2" && o !== g) { delete R.fields[GASES[o].s]; delete R.fields[GASES[o].x]; }
+  showHour();
+  return true;
+}
 function runNote() { $("runNote").textContent = run.note || ""; $("runNote").hidden = !run.note; }  // a remark on the chosen forecast (meta.json)
 const startMs = () => (run.t0 - 3600 * (run.off || 0)) * 1000;
 // "Forecast for the next 3 days issued on <start, local time> (<UTC>)", shown while a forecast run loads
@@ -1754,24 +1761,24 @@ orbitReadouts();
 // ---------- orbit around a place: height above sea level (km, times the terrain exaggeration; kept clear of the ground), distance (km), period (s) ----------
 let orbit = null;
 function orbitEye(o) {
-  const e = exag(), y = Math.max(Number($("orbH").value), o.ground + 0.3) * e, D = Number($("orbD").value);
+  const e = exag(), y = Math.max(o.H ?? Number($("orbH").value), o.ground + 0.3) * e, D = o.D ?? Number($("orbD").value);
   const x = o.c.x + D * Math.sin(o.a), z = o.c.z + D * Math.cos(o.a), g = terrainAt(x, z);
   return new THREE.Vector3(x, Math.max(y, (Number.isFinite(g) ? g / 1000 : 0) * e + 0.3 * e), z);
 }
-function startOrbit(x, z, name, zoom) {
+function startOrbit(x, z, name, zoom, own, dur) {  // own: {H, D, T} in place of the sliders
   homeView = false;
   const g = terrainAt(x, z), ground = Number.isFinite(g) ? Math.max(0, g) / 1000 : 0, e = exag();
   const c = new THREE.Vector3(x, ground * e, z), v = camera.position.clone().sub(c);
-  orbit = { c, ground, a: Math.atan2(v.x, v.z), pending: true, on: false, name };
+  orbit = { c, ground, a: Math.atan2(v.x, v.z), pending: true, on: false, name, ...own };
   const eye = orbitEye(orbit);
-  fly = { t: 0, dur: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.01 : zoom ? 7 : 3.5, p0: camera.position.clone(), q0: controls.target.clone(), q1: c, p1: eye, zoom };
-  $("orbitBox").hidden = false;
+  fly = { t: 0, dur: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.01 : dur || (zoom ? 7 : 3.5), p0: camera.position.clone(), q0: controls.target.clone(), q1: c, p1: eye, zoom };
+  $("orbitBox").hidden = !!own;
   $("orbName").textContent = name || "";
   $("orbStop").textContent = "Stop orbit";
-  if ($("orbPlay").checked && !playing) togglePlay(true);
+  if (!own && $("orbPlay").checked && !playing) togglePlay(true);
 }
 function stepOrbit(dt) {
-  orbit.a += 2 * Math.PI * dt / Number($("orbT").value);
+  orbit.a += 2 * Math.PI * dt / (orbit.T ?? Number($("orbT").value));
   camera.position.copy(orbitEye(orbit));
   controls.target.copy(orbit.c);
 }
@@ -1784,9 +1791,11 @@ function flyZoom(f, e) {
     f.s0 = _s0.setFromVector3(_o.copy(f.p0).sub(f.q0)).clone(); f.s1 = _s1.setFromVector3(_o.copy(f.p1).sub(f.q1)).clone();
     f.s1.theta = f.s0.theta + ((f.s1.theta - f.s0.theta + 3 * Math.PI) % (2 * Math.PI) - Math.PI); // the short way round
   }
-  const r = f.s0.radius * (f.s1.radius / f.s0.radius) ** e, u = Math.abs(f.s1.radius - f.s0.radius) > 1e-6 ? (r - f.s0.radius) / (f.s1.radius - f.s0.radius) : e;
+  let r = f.s0.radius * (f.s1.radius / f.s0.radius) ** e, phi = f.s0.phi + (f.s1.phi - f.s0.phi) * e;
+  let u = Math.abs(f.s1.radius - f.s0.radius) > 1e-6 ? (r - f.s0.radius) / (f.s1.radius - f.s0.radius) : e;
+  if (f.arc) { const k = Math.sin(Math.PI * e) ** 2; u = e; r += (f.arc - r) * k; phi += (0.7 - phi) * k; }  // between two cities: up to a radius of arc km, looking more from above
   controls.target.lerpVectors(f.q0, f.q1, u);
-  _s0.set(r, f.s0.phi + (f.s1.phi - f.s0.phi) * e, f.s0.theta + (f.s1.theta - f.s0.theta) * e);
+  _s0.set(r, phi, f.s0.theta + (f.s1.theta - f.s0.theta) * e);
   camera.position.copy(controls.target).add(_o.setFromSpherical(_s0));
 }
 const short = (s) => ({ California: "CA", "San Francisco": "SF", "Los Angeles": "LA" })[s] || (/\s/.test(s) ? s.split(/\s+/).map((w) => w[0]).join("").toUpperCase() : s);
@@ -1822,56 +1831,152 @@ async function tourCity(city) {
   if ($("bld") && !$("bld").checked) { $("bld").checked = true; $("bld").dispatchEvent(new Event("change")); }
   startOrbit(x, z, TOUR.name, true);
 }
-// ---------- fly-over: California, into an orbit of San Francisco, out, into Los Angeles, out; the forecast plays all along ----------
-// (the city tour above, with a wider orbit for the plumes; optionally recorded as one video)
-let FLY = null;
+// ---------- video: the forecast once for each gas over the whole domain, then the last one (NOx) over the main cities, quickly ----------
+// Only the map, the time, a 3D title naming the gas (top left) and a sign are shown; recorded unless switched off. The sign, a drag or Esc stops it.
+let FLY = null;  // the running video: {stop, rate: model hours per second, fade: 0..1 of the colours}
 const sleep = (sec) => new Promise((r) => setTimeout(r, sec * 1000));
-async function waitFly() { while (fly && FLY && !FLY.stop) await sleep(0.1); }
-async function hold(sec) { const t = performance.now() + sec * 1000; while (FLY && !FLY.stop && performance.now() < t) await sleep(0.1); }
-const FLY_CITIES = [["San Francisco Bay", 37.70, -122.25], ["Los Angeles basin", 34.03, -118.25]];
-async function flyover() {
-  if (FLY) { FLY.stop = true; return; }
-  FLY = { stop: false, last: false };  // last: the final pass, which ends at the last hour
-  $("flyover").textContent = "■ Stop";
-  if (RUNLOAD) { status("Loading the forecast for the fly-over…"); try { await RUNLOAD; } catch (e) { /* reported by selectRun */ } status(""); }
-  if (FLY.stop) { FLY = null; $("flyover").textContent = "Fly-over 🎬"; return; }
-  const H = Number($("flyH").value), Dk = Number($("flyD").value), T = Number($("flyT").value);
-  togglePlay(false); setHour(0);
-  await tourAll(); await waitFly();
-  if ($("flyRec").checked && !rec) startRec();
-  togglePlay(true);
-  for (const [name, lat, lon] of FLY_CITIES) {
-    await hold(2);
-    if (FLY.stop) break;
-    const [x, z] = sceneOf(lat, lon);
-    $("orbH").value = H; $("orbD").value = Dk; $("orbT").value = 4 * T; orbitReadouts();
-    if (!$("dem").checked) { $("dem").checked = true; $("dem").dispatchEvent(new Event("change")); }
-    if ($("bld") && !$("bld").checked) { $("bld").checked = true; $("bld").dispatchEvent(new Event("change")); }
-    startOrbit(x, z, name, true);
-    await waitFly(); await hold(T);  // a quarter circuit
-    if (FLY.stop) break;
-    await tourAll(); await waitFly();
-  }
-  FLY.last = true;
-  while (FLY && !FLY.stop && hour < HMAX - 1e-3) await sleep(0.2);  // the rest of the forecast over the whole domain
-  await hold(1);
-  togglePlay(false);
-  if (rec) stopRec();
-  FLY = null;
-  $("flyover").textContent = "Fly-over 🎬";
+async function waitFly() { while (fly && FLY && !FLY.stop) await sleep(0.05); }
+async function hold(sec) { const t = performance.now() + sec * 1000; while (FLY && !FLY.stop && performance.now() < t) await sleep(0.05); }
+async function fade(to) {
+  const from = FLY.fade, t0 = performance.now(), D = 400;
+  while (FLY && !FLY.stop && performance.now() - t0 < D) { FLY.fade = from + (to - from) * (performance.now() - t0) / D; await sleep(0.02); }
+  if (FLY) FLY.fade = to;
 }
-async function tourAll() {
+const VIDEO_CITIES = [["Los Angeles", 34.03, -118.2], ["Las Vegas", 36.17, -115.14], ["San Francisco", 37.72, -122.3]];
+const HOP = 3.5;  // seconds of a flight between cities
+function videoSign() {  // on the screen only, not in the recording; red while it records
+  const e = $("vidSign"), on = !!rec; e.hidden = !FLY; e.classList.toggle("rec", on);
+  e.firstElementChild.textContent = on ? "Video recording" : TITLE.g ? "Video" : "Preparing the video";
+}
+function stopVideo() { if (FLY && !FLY.stop) { FLY.stop = true; fly = null; togglePlay(false); } }  // at once, so that what the user starts next is left alone
+async function video() {
+  if (FLY) { stopVideo(); return; }
+  const me = FLY = { stop: false, rate: 0, fade: 1 }, on = () => FLY === me && !me.stop;
+  const wasBare = document.body.classList.contains("bare");
+  $("video").textContent = "■ Stop";
+  document.body.classList.add("video"); videoSign();
+  try {
+    if (RUNLOAD) { status("Loading the forecast for the video…"); try { await RUNLOAD; } catch (e) { return; } status(""); }
+    if (!on() || !R) return;
+    satOff(); ocoOff();
+    const rn = run, gases = Object.keys(GASES).filter((g) => (rn.gases || ["co2"]).includes(g)), job = ++gasJob;
+    if (!PHONE) for (const g of gases) if (!await loadGas(g, job) || !on()) return;  // all before the start: no waiting in between (phones: one at a time, below)
+    status(""); await loadTitle();
+    if (!on()) return;
+    togglePlay(false); setMode(1); toggleBare(true); tourAll(2.5); await waitFly();
+    const sec = Number($("vidG").value), T = Number($("vidT").value);
+    for (const [k, g] of gases.entries()) {
+      if (k) await fade(0);
+      if (!on()) return;
+      if (rec && PHONE) rec.mr.pause();  // the loading is not part of the recording
+      const ok = await setGas(g);
+      if (rec && rec.mr.state === "paused") rec.mr.resume();
+      if (!ok || !on() || run !== rn) return;
+      setHour(0); setTitle(g);
+      if (!k && $("vidRec").checked && !rec) startRec(true);
+      videoSign();
+      await fade(1); await hold(0.8);
+      me.rate = HMAX / sec; if (on()) togglePlay(true);
+      while (on() && hour < HMAX - 1e-3) await sleep(0.05);
+      await hold(0.8);
+      if (!on()) return;
+    }
+    // the cities, while the forecast of the last gas plays once more
+    await fade(0); if (!on()) return;
+    if (GAS === "nox" && AN.xc < 2) { AN.xc = 2; setTitle(GAS); }  // wider colours: the cities are far above the domain mean
+    setHour(0); me.rate = HMAX / (VIDEO_CITIES.length * (HOP + T) + 1); await fade(1);
+    let prev = null;
+    for (const [name, lat, lon] of VIDEO_CITIES) {
+      if (!on()) return;
+      const [x, z] = sceneOf(lat, lon);
+      startOrbit(x, z, name, true, { H: 70, D: 110, T: 60 }, HOP);
+      if (prev) fly.arc = Math.max(160, 0.6 * Math.hypot(x - prev[0], z - prev[1]));
+      prev = [x, z];
+      await waitFly(); await hold(T);
+    }
+    if (!on()) return;
+    tourAll(3.5); await waitFly(); await hold(1.5);
+  } finally {
+    if (!me.stop) togglePlay(false);
+    status(""); setTitle(null);
+    if (rec && rec.video) stopRec();
+    if (orbit && orbit.H) { orbit = null; $("orbitBox").hidden = true; }  // the orbit of the video, not one the user started
+    FLY = null; setMode(MODE); gasNow(GAS); if (R) showHour();
+    document.body.classList.remove("video"); videoSign();
+    if (!wasBare) toggleBare(false);
+    $("video").textContent = "Video 🎬";
+  }
+}
+// the title: the formula in 3D letters (three.js's font), under it the full name and the colour scale; drawn into the WebGL view, so recordings have it
+const FONT = "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/fonts/helvetiker_bold.typeface.json";
+let font = null;
+const TITLE = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 1.6, 0.1, 50), g: null, mesh: null, plate: null, t: 0, cache: {} };
+{
+  const k = new THREE.DirectionalLight(0xffffff, 3.2); k.position.set(-3, 4, 6); TITLE.scene.add(k, new THREE.AmbientLight(0xbfd8e6, 1.1));
+  const m = new THREE.DirectionalLight(0x7fc4ff, 1.6); m.position.set(5, -1, 2); TITLE.scene.add(m);
+  TITLE.cam.position.set(0, 0, 9);
+}
+async function loadTitle() {
+  if (!font) try { font = await new FontLoader().loadAsync(FONT); } catch (e) { console.warn("title font: " + e); }  // without it: the flat name only
+}
+function titleOf(g) {
+  const key = g + AN.xc; if (TITLE.cache[key]) return TITLE.cache[key];
+  const q = GASES[g], grp = new THREE.Group(), [, main, sub] = q.name.match(/^([A-Z][A-Zh]*|NO)(.*)$/);
+  if (font) {
+    const mat = [new THREE.MeshStandardMaterial({ color: 0xfff3dc, metalness: 0.15, roughness: 0.35 }), new THREE.MeshStandardMaterial({ color: 0xf0a52c, metalness: 0.3, roughness: 0.45 })];
+    const word = (t, size, x, y) => {
+      const geo = new TextGeometry(t, { font, size, depth: 0.42 * size ** 0.5, curveSegments: 10, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.03, bevelSegments: 3 });
+      geo.computeBoundingBox(); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, 0); grp.add(m); return x + geo.boundingBox.max.x;
+    };
+    const w = word(main, 1.35, 0, 0), end = sub ? word(sub, 0.75, w + 0.08, -0.3) : w;
+    for (const m of grp.children) { m.position.x -= end / 2; m.position.z -= 0.2; }
+    grp.userData.w = end;
+  }
+  // name and colour scale on a flat plate
+  const cv = document.createElement("canvas"); cv.width = 1024; cv.height = 320; const c = cv.getContext("2d");
+  c.shadowColor = "#04101a"; c.shadowBlur = 14; c.textAlign = "center"; c.fillStyle = "#fff";
+  const name = q.long ? q.long.split(",")[0] : "carbon dioxide";
+  if (font) { c.font = "600 78px system-ui,sans-serif"; c.fillText(name[0].toUpperCase() + name.slice(1), 512, 84); }
+  else { c.font = "700 96px system-ui,sans-serif"; c.fillText(q.name, 512, 90); }
+  const gr = c.createLinearGradient(152, 0, 872, 0); RDBU.forEach((v, i) => gr.addColorStop(i / 4, `rgb(${v.map((a) => Math.round(255 * a)).join(",")})`));
+  c.fillStyle = gr; c.fillRect(152, 116, 720, 38);
+  c.fillStyle = "#e7f3f6"; c.font = "600 58px system-ui,sans-serif";
+  c.fillText(`−${AN.xc}`, 152, 216); c.fillText("0", 512, 216); c.fillText(`+${AN.xc}`, 872, 216);
+  c.font = "500 54px system-ui,sans-serif"; c.fillText(`${q.unit} · column, against the mean`, 512, 290);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  return TITLE.cache[key] = { grp, plate };
+}
+function setTitle(g) {
+  if (TITLE.mesh) TITLE.scene.remove(TITLE.mesh, TITLE.plate);
+  TITLE.g = g; TITLE.t = 0; TITLE.mesh = TITLE.plate = null;
+  if (!g) { for (const k in TITLE.cache) { const o = TITLE.cache[k]; o.plate.geometry.dispose(); o.plate.material.map.dispose(); o.plate.material.dispose(); for (const m of o.grp.children) { m.geometry.dispose(); m.material.forEach((x) => x.dispose()); } } TITLE.cache = {}; return; }
+  const o = titleOf(g); TITLE.mesh = o.grp; TITLE.plate = o.plate; TITLE.scene.add(o.grp, o.plate);
+  o.grp.position.y = 0.75; o.plate.position.y = -1.05;
+}
+function drawTitle(dt) {
+  if (!TITLE.g) return;
+  TITLE.t += dt;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches, a = Math.min(1, TITLE.t / 0.9), e = 1 - (1 - a) ** 3;
+  TITLE.mesh.rotation.set(-0.12, still ? -0.35 : -0.35 * Math.cos(TITLE.t * 0.9) - (1 - e) * 2.6, 0);  // turns in, then swings gently
+  TITLE.mesh.scale.setScalar(still ? 1 : 0.3 + 0.7 * e); TITLE.plate.material.opacity = FLY ? FLY.fade : 1;
+  const slim = innerWidth < 761, w = slim ? Math.min(260, innerWidth * 0.58) : 340, h = w / 1.6, x = slim ? 4 : 10, y = innerHeight - h - (slim ? 72 : 10);  // slim screens: below the time
+  renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true);
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(TITLE.scene, TITLE.cam); renderer.autoClear = true;
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+}
+async function tourAll(dur) {
   if (orbit) { orbit.on = false; orbit.pending = false; orbit = null; $("orbitBox").hidden = true; }
   const all = M.terrain.regions[0].id;
   if (REG.id !== all) { $("view").value = all; await loadRegion(all); return; }
   const { tgt, dir, dist } = regionView();
-  fly = { t: 0, dur: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.01 : 6, p0: camera.position.clone(), q0: controls.target.clone(), q1: tgt, p1: tgt.clone().add(dir.multiplyScalar(dist)), zoom: true };
+  fly = { t: 0, dur: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.01 : dur > 0 ? dur : 6, p0: camera.position.clone(), q0: controls.target.clone(), q1: tgt, p1: tgt.clone().add(dir.multiplyScalar(dist)), zoom: true };
 }
 function stopOrbit() { if (orbit) { orbit.on = false; orbit.pending = false; $("orbStop").textContent = "Resume orbit"; } }
 function portraitView() {  // the whole region, north up, centred between the top bar and the time bar -> {tgt, dir, dist}; null on a landscape screen
   if (camera.aspect >= 0.9) return null;
   const bare = document.body.classList.contains("bare"), tb = $("time").getBoundingClientRect(), k = $("clock").getBoundingClientRect();
-  const top = bare ? 60 : Math.max($("intro").getBoundingClientRect().bottom + 60, k.bottom), bot = tb.height && !bare ? tb.top : innerHeight - 70;
+  const top = bare ? (FLY ? 215 : 60) : Math.max($("intro").getBoundingClientRect().bottom + 60, k.bottom), bot = tb.height && !bare ? tb.top : innerHeight - 70;
   const W = 2 * 1.04, H = 2 * Math.max(0.3, (bot - top) / innerHeight) * 0.95, cy = 1 - (top + bot) / innerHeight;  // in screen units, -1 to 1; the empty border may pass the sides a little
   const dir = new THREE.Vector3(0, 0.78, 0.62).normalize(), t = Math.tan(camera.fov / 2 * Math.PI / 180), cam = camera.clone(), p = new THREE.Vector3();
   const xs = [xOfI(REG.i0), xOfI(REG.i1)], zs = [zOfJ(REG.j0), zOfJ(REG.j1)], tgt = new THREE.Vector3((xs[0] + xs[1]) / 2, 0, (zs[0] + zs[1]) / 2);
@@ -2108,7 +2213,7 @@ async function satView() {
   if (satBusy || !run || !run.sat) return;
   satBusy = true;
   try {
-    if (FLY) FLY.stop = true;
+    stopVideo();
     togglePlay(false);
     const rn = run, s = rn.sat;
     if (HMAX < s.h && RUNLOAD) { toast("Loading the forecast up to the overpass…"); while (run === rn && HMAX < s.h && R && (R.ready ?? R.nt) < R.nt) await sleep(0.2); }
@@ -2172,7 +2277,7 @@ async function ocoView(keepCam) {
   if (ocoBusy || !run || !run.oco) return;
   ocoBusy = true;
   try {
-    if (FLY) FLY.stop = true;
+    stopVideo();
     togglePlay(false);
     const rn = run, o = rn.oco;
     if (HMAX < o.h && RUNLOAD) { toast("Loading the forecast up to the satellite pass…"); while (run === rn && HMAX < o.h && R && (R.ready ?? R.nt) < R.nt) await sleep(0.2); }
@@ -2252,7 +2357,7 @@ function recButtons() {
   const on = !!rec, s = on ? Math.floor((performance.now() - rec.t0) / 1000) : 0, txt = on ? `■ Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "● Record";
   for (const id of ["rec", "fRec"]) { $(id).textContent = id === "fRec" && !on ? "●" : txt; $(id).classList.toggle("on", on); }
 }
-function startRec() {
+function startRec(video) {
   const mime = recMime();
   if (!mime || !recCv.captureStream) { toast("This browser cannot record video: use Snapshot instead"); return; }
   composeFrame();
@@ -2260,7 +2365,7 @@ function startRec() {
   const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Number($("recQ").value) });
   mr.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
   mr.onstop = () => { saveBlob(new Blob(chunks, { type: mime.split(";")[0] }), `${M.title.replace(/\W+/g, "-")}-${stamp()}.${mime.includes("mp4") ? "mp4" : "webm"}`); toast("Video saved to your downloads"); };
-  rec = { mr, t0: performance.now(), loop: $("recMode").value === "loop", lastH: hour };
+  rec = { mr, t0: performance.now(), video: video === true, loop: video !== true && $("recMode").value === "loop", lastH: hour };
   if (rec.loop) { setHour(0); togglePlay(true); }
   mr.start(1000);
   recButtons();
@@ -2271,7 +2376,7 @@ function recFrame() {
   if (!rec) return;
   composeFrame();
   if (rec.loop && hour < rec.lastH) { stopRec(); return; } // the forecast wrapped round: one loop recorded
-  if (rec.loop && hour >= HMAX && !FLY) { stopRec(); togglePlay(false); return; }
+  if (rec.loop && hour >= HMAX) { stopRec(); togglePlay(false); return; }
   rec.lastH = hour;
   if ((performance.now() - rec.t0) % 1000 < 40) recButtons();
 }
@@ -2290,7 +2395,7 @@ function frame(now) {
     if (fly.t >= 1) { fly = null; if (orbit && orbit.pending) { orbit.pending = false; orbit.on = true; } }
   }
   if (orbit && orbit.on && !fly) stepOrbit(dt);
-  if (playing && R) { const h = hour + dt * PLAY * Number($("speed").value); setHour(h > HMAX ? (FLY ? (FLY.last ? HMAX : 0) : rec && rec.loop ? HMAX + 1e-3 : 0) : h); }
+  if (playing && R) { const h = hour + dt * (FLY ? FLY.rate : PLAY * Number($("speed").value)); setHour(h > HMAX ? (FLY ? HMAX : rec && rec.loop ? HMAX + 1e-3 : 0) : h); }
   controls.update();
   const dist = camera.position.distanceTo(controls.target);
   if (REG) { // keep the camera above the ground (high terrain exaggeration, close-up tiles)
@@ -2312,6 +2417,7 @@ function frame(now) {
     if (sky) { sky.position.copy(camera.position); sky.material.uniforms.uHaze.value.copy(u.uFogC.value); sky.material.uniforms.uDay.value = d; }
   }
   if (REG) { updateDem(now); updateCoast(now); updateOrtho(now); updateBld(now); updateLandmarks(); stepRibbons(dt); stepDrops(dt); updateLabels(performance.now()); updateCompass(); }
+  if (FLY && terrainMesh) terrainMesh.material.uniforms.uOpac.value = OPAC[1] * FLY.fade;
   renderer.render(scene, camera);
   if (cloudMesh && cloudMesh.visible) {
     updateTerrainShadow();
@@ -2321,6 +2427,7 @@ function frame(now) {
     renderer.setRenderTarget(null);
     renderer.autoClear = false; renderer.render(cloudQuad, camera); renderer.autoClear = true;
   }
+  drawTitle(dt);
   recFrame();
   trackPerf(dt);
   if (now - perf.n > 500) { perf.n = now; showPerf(); }
@@ -2453,8 +2560,12 @@ async function main() {
   $("anCo2").onchange = () => { AN.co2 = RANGE[GAS][0] = Number($("anCo2").value); $("c2lo").textContent = "−" + AN.co2; $("c2hi").textContent = "+" + AN.co2; showHour(); };
   $("anXc").onchange = () => { AN.xc = RANGE[GAS][1] = Number($("anXc").value); $("xclo").textContent = "−" + AN.xc; $("xchi").textContent = "+" + AN.xc; showHour(); };
   $("peak").hidden = true;
-  $("flyover").onclick = () => flyover();
-  if ($("tourCity")) { if (!$("tourCity").onclick) $("tourCity").onclick = () => tourCity(); $("tourAll").onclick = tourAll; }
+  $("video").onclick = () => video(); $("vidSign").onclick = stopVideo;
+  // any other control stops the video first (recording and hiding the panels do not)
+  const other = (e) => { const b = e.target.closest("button,input,select"); if (FLY && b && !["video", "fHide", "hide", "rec", "fRec", "snap"].includes(b.id)) { stopVideo(); if (["play", "fPlay"].includes(b.id)) e.stopPropagation(); } };
+  for (const id of ["time", "ftb", "ctrl"]) for (const ev of ["click", "input"]) $(id).addEventListener(ev, other, true);
+  addEventListener("keydown", (e) => { if (FLY && ["Escape", " ", ",", ".", "[", "]"].includes(e.key)) { stopVideo(); if (e.key === " ") { e.preventDefault(); e.stopImmediatePropagation(); } } }, true);
+  if ($("tourCity")) { if (!$("tourCity").onclick) $("tourCity").onclick = () => tourCity(); $("tourAll").onclick = () => tourAll(); }
   $("play").onclick = () => togglePlay();
   $("exag").oninput = setHeights;
   $("view").onchange = () => loadRegion($("view").value, false);
@@ -2482,7 +2593,7 @@ async function main() {
   addEventListener("keydown", (e) => { if (e.key === "p" && e.target.tagName !== "INPUT") $("perf").hidden = !$("perf").hidden; });
   $("topdown").onclick = topDown;
   $("orbStop").onclick = () => { if (orbit && (orbit.on || orbit.pending)) stopOrbit(); else if (orbit) { orbit.on = true; $("orbStop").textContent = "Stop orbit"; } };
-  controls.addEventListener("start", () => { fly = null; if (orbit && (orbit.on || orbit.pending)) stopOrbit(); });
+  controls.addEventListener("start", () => { stopVideo(); fly = null; if (orbit && (orbit.on || orbit.pending)) stopOrbit(); });
   $("speed").onchange = () => { $("fSpeed").value = $("speed").value; if (playing) togglePlay(true); };
   $("fSpeed").onchange = () => { $("speed").value = $("fSpeed").value; if (playing) togglePlay(true); };
   $("fPlay").onclick = () => togglePlay();
@@ -2509,6 +2620,6 @@ async function main() {
     camera.position.copy(c).add(new THREE.Vector3(Math.sin(az * r) * Math.cos(tilt * r), Math.sin(tilt * r), Math.cos(az * r) * Math.cos(tilt * r)).multiplyScalar(dist));
     controls.update();
   };
-  window.PMAP3D = { setHour, loadRegion, sceneOf, terrainAt, exag, camera, controls, lookAt, get hour() { return hour; }, get terrain() { return terrainMesh; } }; // for scripted views and tests
+  window.PMAP3D = { setHour, loadRegion, sceneOf, terrainAt, exag, camera, controls, lookAt, get hour() { return hour; }, get video() { return FLY && { ...FLY, gas: TITLE.g, orbit: orbit && orbit.name, flying: !!fly, playing }; }, get terrain() { return terrainMesh; } }; // for scripted views and tests
 }
 main();

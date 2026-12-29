@@ -86,6 +86,11 @@ body.sheet #ctrl{display:block}
 .site-brand.p-tc{top:calc(env(safe-area-inset-top,0px) + 8px)!important;gap:8px!important;padding:4px 8px!important}
 .site-brand .e{height:14px!important}.site-brand .f{height:15px!important}.site-brand .d{height:8px!important}
 }
+#vidSign{position:absolute;z-index:8;left:50%;top:16px;transform:translateX(-50%);padding:8px 16px;border-radius:999px;border:1px solid #ffffff40;background:#0f2331d9;color:#fff;font-size:15px;white-space:nowrap;cursor:pointer}
+#vidSign[hidden]{display:none}#vidSign small{margin-left:10px;opacity:.8}#vidSign.rec{background:#d01818;border-color:#ff8a8a}#vidSign.rec b::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;background:#fff;margin-right:9px;animation:vidrec 1.2s infinite}
+@keyframes vidrec{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){#vidSign.rec b::before{animation:none}}
+body.video #ftb{display:none!important}
+@media (max-width:760px){#vidSign{top:auto;bottom:calc(18px + env(safe-area-inset-bottom))}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
 </head>
@@ -107,7 +112,7 @@ body.sheet #ctrl{display:block}
 <p><b>Colours</b> are anomalies from the domain mean of the displayed time, as in NASA's GEOS CO2 visualisations: near the surface (PMAP's lowest level, 10 m above the ground) or the column mean (XCO2, mass-weighted from the ground to 25 km; both per dry air; satellites see this one). Red: more CO2 than the domain average, blue: less. The colour range is set under Settings.</p>
 <p><b>🛰️ CO2M</b> shows the column CO2 at about the time the Copernicus CO2M satellites will pass (equator crossing at 11:30 local solar time, about noon over California), with the areas where the forecast cloud cover exceeds 5 % masked in white. One pass sees a strip about 250 km wide: choose one centred on San Francisco or Los Angeles, or the whole domain. These are example tracks, since the satellites have not flown yet. It is an illustration, not simulated satellite data: measurement noise, sun-glint limits over the sea and the instrument's vertical sensitivity are left out.</p>
 <p><b>🛰️ OCO-2</b> (23 November 2026 forecast) shows real measurements: on that day NASA's OCO-2 satellite pointed at Los Angeles and scanned an area of about 20 by 30 km. Its good-quality column CO2 values are averaged to PMAP's 3 km cells, with at least 8 in each, and drawn over the forecast of the same minute. In this view the colours show the difference from the mean of the measured cells, for the satellite and the forecast separately; the legend gives both means. The forecast did not use these measurements. Data: OCO-2 L2 bias-corrected XCO2, NASA/JPL and GES DISC.</p>
-<p><b>Time.</b> Frames are the model state every few minutes (each physics call, or every hour for the first runs), interpolated linearly in time, so playback is continuous: at 1× one second is half an hour (one frame of a 30 frames/s video is one model minute), at 4×, the default, two hours. The fly-over repeats the forecast until the flight ends.</p>
+<p><b>Time.</b> Frames are the model state every few minutes (each physics call, or every hour for the first runs), interpolated linearly in time, so playback is continuous: at 1× one second is half an hour (one frame of a 30 frames/s video is one model minute), at 4×, the default, two hours. <b>🎬 Video</b> plays the 24 hours once for each gas, then flies with the NOx over Los Angeles, Las Vegas and San Francisco, on a clean view. It is recorded and saved to your downloads; Settings can switch the recording off.</p>
 <p><b>Terrain, buildings and places:</b> IFS TCo7999 orography, the Copernicus GLO-90 close-up terrain, NAIP aerial photos, OpenStreetMap buildings (San Francisco, Los Angeles) and coast. The CO2 fields are taken from PMAP's rotated grid to a 2.5 km Lambert grid (bilinear); the wind trails are PMAP's lowest-level wind.</p>
 <p>Contains modified Copernicus Atmosphere Monitoring Service information and ECMWF data. Copernicus DEM GLO-90 © DLR e.V. and © Airbus; © OpenStreetMap contributors. Rendering with <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT). Research demonstration, not a product.</p>
   </details>
@@ -161,11 +166,10 @@ body.sheet #ctrl{display:block}
   <div id="dropOpts" hidden><label class="l" for="dropsN">Drops and flakes</label><select id="dropsN"><option value="0.3">Few</option><option value="0.6" selected>Normal</option><option value="1">Many</option></select></div>
   <label class="l" for="anCo2">Colour range, <span class="gname">CO2</span> near the surface</label><select id="anCo2"><option value="5">± 5 ppmv</option><option value="10">± 10 ppmv</option><option value="20" selected>± 20 ppmv</option><option value="40">± 40 ppmv</option></select>
   <label class="l" for="anXc">Colour range, column <span class="gname">CO2</span></label><select id="anXc"><option value="0.5">± 0.5 ppmv</option><option value="1" selected>± 1 ppmv</option><option value="2">± 2 ppmv</option><option value="4">± 4 ppmv</option></select>
-  <label class="l">Fly-over</label>
-  <div class="chk"><input type="checkbox" id="flyRec"><label for="flyRec">Record it as a video</label></div>
-  <label class="l" for="flyH">Orbit height</label><select id="flyH"><option value="2">2 km</option><option value="4" selected>4 km</option><option value="8">8 km</option></select>
-  <label class="l" for="flyD">Orbit distance</label><select id="flyD"><option value="15">15 km</option><option value="35" selected>35 km</option><option value="70">70 km</option></select>
-  <label class="l" for="flyT">Time over each city</label><select id="flyT"><option value="8">8 s</option><option value="12" selected>12 s</option><option value="20">20 s</option></select>
+  <label class="l">Video 🎬</label>
+  <div class="chk"><input type="checkbox" id="vidRec" checked><label for="vidRec">Record it (saved to your downloads at the end)</label></div>
+  <label class="l" for="vidG">Time for the 24 hours of each gas</label><select id="vidG"><option value="8">8 s</option><option value="12" selected>12 s</option><option value="20">20 s</option></select>
+  <label class="l" for="vidT">Time over each city</label><select id="vidT"><option value="2">2 s</option><option value="3" selected>3 s</option><option value="6">6 s</option></select>
   <label class="l">Record</label>
   <div class="row"><button id="rec" title="Record the view as a video (with place names and time)">● Record</button><button id="snap" title="Save a picture of the view">Snapshot</button></div>
   <div class="row" style="margin-top:6px"><select id="recMode" title="What to record"><option value="free">Until I stop it</option><option value="loop">The whole forecast (plays from the start, 12 s at 4×)</option></select></div>
@@ -210,17 +214,18 @@ body.sheet #ctrl{display:block}
 
 <div id="time" class="card">
   <div id="gasRow" hidden style="margin-bottom:6px"><div id="gases" style="display:flex;gap:4px"></div></div>
-  <div class="row"><button id="play">▶ Play</button><button id="prev">−1 h</button><button id="next">+1 h</button><button id="peak" class="opt" title="Hour with the most precipitation over land">Peak rain</button><button id="now" class="opt" title="The current hour, when it is inside the forecast">Now</button><button id="tourCity" hidden>City 🔄</button><button id="tourAll" hidden>All 🗺️</button><button id="flyover" title="California, into San Francisco Bay, out, into the Los Angeles basin, out, while the forecast plays">Fly-over 🎬</button><button id="co2m" hidden title="What the CO2M satellites could see: the column CO2 at their overpass, about noon local time, with the cloudy areas masked">🛰️ CO2M</button><select id="satPass" hidden title="The part of the domain one satellite pass sees" style="width:auto"><option value="sf" selected>Pass over San Francisco</option><option value="la">Pass over Los Angeles</option><option value="all">Whole domain</option></select><button id="oco2" hidden title="The column CO2 NASA&#39;s OCO-2 satellite measured over Los Angeles, on top of the forecast at the same minute">🛰️ OCO-2</button><select id="speed" class="opt" title="Playback speed" style="width:auto"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select><button id="hide" title="Hide or show the panels (key H)">Hide controls</button><button id="setBtn" aria-expanded="false">Settings</button>
+  <div class="row"><button id="play">▶ Play</button><button id="prev">−1 h</button><button id="next">+1 h</button><button id="peak" class="opt" title="Hour with the most precipitation over land">Peak rain</button><button id="now" class="opt" title="The current hour, when it is inside the forecast">Now</button><button id="tourCity" hidden>City 🔄</button><button id="tourAll" hidden>All 🗺️</button><button id="video" title="The 24 hours once for each gas, then over Los Angeles, Las Vegas and San Francisco: played on a clean view and recorded (Esc stops it)">Video 🎬</button><button id="co2m" hidden title="What the CO2M satellites could see: the column CO2 at their overpass, about noon local time, with the cloudy areas masked">🛰️ CO2M</button><select id="satPass" hidden title="The part of the domain one satellite pass sees" style="width:auto"><option value="sf" selected>Pass over San Francisco</option><option value="la">Pass over Los Angeles</option><option value="all">Whole domain</option></select><button id="oco2" hidden title="The column CO2 NASA&#39;s OCO-2 satellite measured over Los Angeles, on top of the forecast at the same minute">🛰️ OCO-2</button><select id="speed" class="opt" title="Playback speed" style="width:auto"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select><button id="hide" title="Hide or show the panels (key H)">Hide controls</button><button id="setBtn" aria-expanded="false">Settings</button>
     <span id="when"></span><span id="lead"></span></div>
   <input id="hour" type="range" min="0" max="72" value="0" aria-label="Hour">
   <div id="ends"><span id="t0"></span><span id="interp">hourly frames interpolated</span><span id="t1"></span></div>
 </div>
 
+<button id="vidSign" hidden title="Stop the video"><b></b><small>click to stop</small></button>
 <div id="clock" hidden aria-live="off"><small id="cDate"></small><span id="cMain"></span><div id="cZone"></div></div>
 <div id="ftb" class="card"><button id="fPrev" aria-label="One hour back">−1 h</button><button id="fPlay" aria-label="Play">▶</button><button id="fNext" aria-label="One hour on">+1 h</button>
   <select id="fSpeed" title="Playback speed"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select>
   <button id="fNow">Now</button><button id="fRec" title="Record">●</button><button id="fHide">☰ Controls</button></div>
 
-<script type="module" src="pmap3d.js?v=202612291253"></script>
+<script type="module" src="pmap3d.js?v=202612291538"></script>
 </body>
 </html>
