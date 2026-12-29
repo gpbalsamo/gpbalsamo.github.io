@@ -1340,9 +1340,17 @@ function showPerf() {
 
 // ---------- data ----------
 const cv = document.createElement("canvas"), cx2 = cv.getContext("2d", { willReadFrequently: true });
+async function fetchAgain(url) {  // a run is hundreds of files: a busy server (429, 5xx) or a lost connection is tried again, after 0.5, 1, 2 and 4 s
+  for (let n = 0; ; n++) {
+    let r = null, err = null;
+    try { r = await fetch(url); } catch (e) { err = e; }
+    if (r && r.ok) return r;
+    if (n >= 4 || (r && r.status < 500 && r.status !== 429)) throw err || Error(`${url}: ${r.status}`);
+    await new Promise((f) => setTimeout(f, 500 * 2 ** n));
+  }
+}
 async function loadPixels(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw Error(`${url}: ${r.status}`);
+  const r = await fetchAgain(url);
   const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; }
   cx2.drawImage(bmp, 0, 0);
@@ -1541,10 +1549,12 @@ async function loadGas(g, job) {  // the fields of a gas into the run -> true wh
     if (!r.fields[q.s] || !r.fields[q.x]) {
       const f2 = [q.s, q.x], got = f2.map(() => new Uint8Array(rn.nt * N)), jobs = [];
       for (let k = 0; k < rn.nt; k++) for (const i of [0, 1]) jobs.push([i, k]);
-      let next = 0, done = 0;
+      let next = 0, done = 0, bad = false;
       const worker = async () => {
-        while (next < jobs.length && job === gasJob) {
-          const [i, k] = jobs[next++], im = await loadPixels(`${DATA}${model.id}/${rn.key}/${f2[i]}_${String(k).padStart(2, "0")}.webp`);
+        while (next < jobs.length && job === gasJob && !bad) {
+          const [i, k] = jobs[next++];
+          let im; try { im = await loadPixels(`${DATA}${model.id}/${rn.key}/${f2[i]}_${String(k).padStart(2, "0")}.webp`); } catch (e) { bad = true; throw e; }
+          if (bad) return;
           if (im.w * im.h !== N) throw Error(`${f2[i]}: ${im.w} x ${im.h} pixels, expected ${N}`);
           for (let c = 0, o = k * N; c < N; c++) got[i][o + c] = im.rgba[4 * c];
           done++; if (job === gasJob) status(`Loading ${q.name} ${Math.round(100 * done / jobs.length)} %`);
