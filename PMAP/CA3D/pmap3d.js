@@ -2538,7 +2538,7 @@ async function main() {
   for (const m of M.models) $("model").append(new Option(m.name, m.id));
   const fillRuns = () => {
     const md = M.models.find((m) => m.id === $("model").value), cur = $("run").value || M.defaultRun;
-    $("run").replaceChildren(...md.runs.map((r) => { const b = (r.t0 - 3600 * (r.off || 0)) * 1000; return new Option(md.kind === "analysis" ? r.label : FMTUTC(b) + " (" + DFMT.format(new Date(b)) + ")" + ((r.gases || []).length > 1 ? " · 4 gases" : ""), r.key); }));
+    $("run").replaceChildren(...md.runs.map((r) => { const b = (r.t0 - 3600 * (r.off || 0)) * 1000; return new Option(md.kind === "analysis" ? r.label : FMTUTC(b) + " (" + DFMT.format(new Date(b)) + ")" + ((r.gases || []).length > 3 ? " · 4 gases" : (r.gases || []).length > 1 ? " · " + r.gases.map((g) => GASES[g].name).join(" + ") : ""), r.key); }));
     $("run").value = md.runs.some((r) => r.key === cur) ? cur : md.runs[0].key;
   };
   $("model").value = M.defaultModel || M.models[0].id;
