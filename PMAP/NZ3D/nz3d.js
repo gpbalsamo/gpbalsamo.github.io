@@ -1490,7 +1490,9 @@ async function selectRun() {
   catch (e) { say("Could not load the data: " + e.message); }
 }
 // a forecast that is not from today's start says so
-function runNote() { const age = (Date.now() - startMs()) / 3600000; $("runNote").textContent = age > 36 ? `This forecast started ${Math.floor(age / 24)} days ago: it is not a forecast for today.`.replace("1 days", "1 day") : ""; $("runNote").hidden = age <= 36; }
+// run.note, run.badge (notes.json): what a reader must know about this one forecast; the badge is always on screen
+function runNote() { const age = (Date.now() - startMs()) / 3600000; for (const i of ["exp", "expb"]) if ($(i)) $(i).textContent = run.badge || "Experimental · not an official forecast";
+  $("runNote").textContent = (run.note ? run.note + " " : "") + (age > 36 ? `This forecast started ${Math.floor(age / 24)} days ago: it is not a forecast for today.`.replace("1 days", "1 day") : ""); $("runNote").hidden = !$("runNote").textContent; }
 
 const startMs = () => (run.t0 - 3600 * (run.off || 0)) * 1000;
 // "Forecast for the next 3 days issued on <start, local time> (<UTC>)", shown while a forecast run loads
